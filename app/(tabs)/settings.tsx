@@ -11,7 +11,7 @@ import {
   Alert,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { COLORS } from '@/constants/Colors';
 import { AnimatedPressable } from '@/components/AnimatedPressable';
@@ -28,6 +28,7 @@ import type { UserProfile, IncomeSource, Budget } from '@/types';
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const { user, signOut } = useAuth();
 
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -291,7 +292,10 @@ export default function SettingsScreen() {
           <Text style={styles.plusActiveText}>You have access to all Plus features.</Text>
           <AnimatedPressable
             style={styles.manageSubBtn}
-            onPress={() => console.log('[Settings] Tapped: Manage subscription')}
+            onPress={() => {
+              console.log('[Settings] Tapped: Manage subscription');
+              router.push('/paywall');
+            }}
           >
             <Text style={styles.manageSubText}>Manage subscription</Text>
           </AnimatedPressable>
@@ -314,7 +318,10 @@ export default function SettingsScreen() {
           </View>
           <AnimatedPressable
             style={styles.upgradeBtn}
-            onPress={() => console.log('[Settings] Tapped: Upgrade to Plus')}
+            onPress={() => {
+              console.log('[Settings] Tapped: Upgrade to Plus');
+              router.push('/paywall');
+            }}
           >
             <Text style={styles.upgradeBtnText}>Upgrade — $3.99/month</Text>
           </AnimatedPressable>

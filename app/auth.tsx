@@ -61,6 +61,7 @@ export default function AuthScreen() {
       duration: 400,
       useNativeDriver: true,
     }).start();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -79,6 +80,7 @@ export default function AuthScreen() {
       .catch(() => {
         router.replace('/onboarding/step1');
       });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, loading]);
 
   const handleSubmit = async () => {

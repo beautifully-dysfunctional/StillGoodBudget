@@ -97,6 +97,7 @@ export default function HomeScreen() {
       // Refresh push token silently
       if (Platform.OS !== 'web') {
         try {
+          // eslint-disable-next-line @typescript-eslint/no-require-imports
           const Notifications = require('expo-notifications');
           const { status } = await Notifications.getPermissionsAsync();
           if (status === 'granted') {
@@ -113,6 +114,7 @@ export default function HomeScreen() {
     };
 
     runOnMount();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const loadData = useCallback(async (silent = false) => {
@@ -130,6 +132,7 @@ export default function HomeScreen() {
       setLoading(false);
       setRefreshing(false);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useFocusEffect(

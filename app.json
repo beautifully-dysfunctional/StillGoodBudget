@@ -49,7 +49,11 @@
     },
     "extra": {
       "router": {},
-      "backendUrl": "https://7mhvsf2a4kh8244xrnexs7fptvps4h5u.app.specular.dev"
+      "backendUrl": "https://7mhvsf2a4kh8244xrnexs7fptvps4h5u.app.specular.dev",
+      "revenueCatTestApiKeyIos": "test_bLwhXMvrfVLiguzjNBWoUkcSfso",
+      "revenueCatTestApiKeyAndroid": "test_bLwhXMvrfVLiguzjNBWoUkcSfso",
+      "revenueCatEntitlementId": "pro",
+      "nativelyProjectId": "f9c36da2-2e7a-484d-9c15-dc7f520701d8"
     }
   }
 }

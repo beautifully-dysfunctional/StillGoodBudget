@@ -8,7 +8,7 @@ import {
   RefreshControl,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { COLORS } from '@/constants/Colors';
 import { AnimatedPressable } from '@/components/AnimatedPressable';
 import { ListSkeleton } from '@/components/SkeletonLoader';
@@ -24,6 +24,7 @@ function AnimatedListItem({ index, children }: { index: number; children: React.
       Animated.timing(opacity, { toValue: 1, duration: 350, delay: index * 60, useNativeDriver: true }),
       Animated.timing(translateY, { toValue: 0, duration: 350, delay: index * 60, useNativeDriver: true }),
     ]).start();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
@@ -35,6 +36,7 @@ function AnimatedListItem({ index, children }: { index: number; children: React.
 
 export default function SavingsScreen() {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const [savings, setSavings] = useState<SavingsHistory[]>([]);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [budget, setBudget] = useState<Budget | null>(null);
@@ -91,7 +93,10 @@ export default function SavingsScreen() {
           </Text>
           <AnimatedPressable
             style={styles.upgradeBtn}
-            onPress={() => console.log('[Savings] Tapped: Upgrade to Plus')}
+            onPress={() => {
+              console.log('[Savings] Tapped: Upgrade to Plus');
+              router.push('/paywall');
+            }}
           >
             <Text style={styles.upgradeBtnText}>Upgrade to Plus — $3.99/month</Text>
           </AnimatedPressable>

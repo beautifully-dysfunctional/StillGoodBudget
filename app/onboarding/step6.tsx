@@ -35,6 +35,7 @@ export default function OnboardingStep6() {
 
   useEffect(() => {
     setupCycle();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const setupCycle = async () => {

@@ -4,6 +4,7 @@ import { View, useWindowDimensions } from 'react-native';
 import FloatingTabBar, { TabBarItem } from '@/components/FloatingTabBar';
 import { useAuth } from '@/contexts/AuthContext';
 import { getProfile } from '@/utils/api';
+import { useSubscriptionGuard } from "@/hooks/useSubscriptionGuard";
 
 const BASE_TABS: TabBarItem[] = [
   { name: 'index', route: '/(tabs)', icon: 'home', label: 'Home' },
@@ -20,6 +21,8 @@ const SAVINGS_TAB: TabBarItem = {
 };
 
 export default function TabLayout() {
+  useSubscriptionGuard();
+
   const { width } = useWindowDimensions();
   const { user } = useAuth();
   const [isPlus, setIsPlus] = React.useState(false);
