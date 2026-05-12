@@ -22,9 +22,13 @@ import {
   updateIncomeSource,
   getBudget,
   updateBudget,
+  getPlaidStatus,
+  exchangePlaidToken,
+  triggerPlaidSync,
+  disconnectPlaid,
 } from '@/utils/api';
 import { useAuth } from '@/contexts/AuthContext';
-import type { UserProfile, IncomeSource, Budget } from '@/types';
+import type { UserProfile, IncomeSource, Budget, PlaidStatus } from '@/types';
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
@@ -35,6 +39,12 @@ export default function SettingsScreen() {
   const [incomeSource, setIncomeSource] = useState<IncomeSource | null>(null);
   const [budget, setBudget] = useState<Budget | null>(null);
   const [loading, setLoading] = useState(true);
+
+  // Plaid state
+  const [plaidStatus, setPlaidStatus] = useState<PlaidStatus | null>(null);
+  const [showPlaidModal, setShowPlaidModal] = useState(false);
+  const [connectingPlaid, setConnectingPlaid] = useState(false);
+  const [syncingPlaid, setSyncingPlaid] = useState(false);
 
   // Paycheck edit state
   const [incomeAmount, setIncomeAmount] = useState('');
@@ -54,7 +64,7 @@ export default function SettingsScreen() {
 
   const loadData = useCallback(async () => {
     setLoading(true);
-    console.log('[Settings] Loading profile, income, budget');
+    console.log('[Settings] Loading profile, income, budget, plaid status');
     try {
       const [prof, sources, bud] = await Promise.all([
         getProfile(),
@@ -78,6 +88,17 @@ export default function SettingsScreen() {
         const d = new Date();
         d.setHours(h, m, 0, 0);
         setNotifTime(d);
+      }
+
+      // Load Plaid status for Plus users
+      if (prof.is_plus) {
+        try {
+          const status = await getPlaidStatus();
+          console.log('[Settings] Plaid status loaded:', status);
+          setPlaidStatus(status);
+        } catch (e) {
+          console.log('[Settings] Plaid status load skipped:', e);
+        }
       }
     } catch (err) {
       console.error('[Settings] Failed to load data:', err);
@@ -140,6 +161,64 @@ export default function SettingsScreen() {
     }
   };
 
+  const handleConnectPlaid = async () => {
+    // TODO: Replace with real Plaid Link SDK when PLAID_CLIENT_ID is configured
+    console.log('[Settings] Tapped: Connect Demo Bank');
+    setConnectingPlaid(true);
+    try {
+      const result = await exchangePlaidToken({ public_token: 'demo_public_token', institution_name: 'Demo Bank' });
+      console.log('[Settings] Plaid token exchanged:', result);
+      setShowPlaidModal(false);
+      const status = await getPlaidStatus();
+      setPlaidStatus(status);
+    } catch (err) {
+      console.error('[Settings] Failed to connect Plaid:', err);
+    } finally {
+      setConnectingPlaid(false);
+    }
+  };
+
+  const handleSyncNow = async () => {
+    console.log('[Settings] Tapped: Sync now');
+    setSyncingPlaid(true);
+    try {
+      const result = await triggerPlaidSync();
+      console.log('[Settings] Plaid sync complete:', result);
+      const status = await getPlaidStatus();
+      setPlaidStatus(status);
+    } catch (err) {
+      console.error('[Settings] Plaid sync failed:', err);
+    } finally {
+      setSyncingPlaid(false);
+    }
+  };
+
+  const handleDisconnectPlaid = () => {
+    const bankName = plaidStatus?.institution_name || 'your bank';
+    console.log('[Settings] Tapped: Disconnect Plaid —', bankName);
+    Alert.alert(
+      `Disconnect ${bankName}?`,
+      'Your transaction history will be removed.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Disconnect',
+          style: 'destructive',
+          onPress: async () => {
+            console.log('[Settings] Confirmed: Disconnect Plaid');
+            try {
+              await disconnectPlaid();
+              const status = await getPlaidStatus();
+              setPlaidStatus(status);
+            } catch (err) {
+              console.error('[Settings] Failed to disconnect Plaid:', err);
+            }
+          },
+        },
+      ]
+    );
+  };
+
   const handleSignOut = () => {
     console.log('[Settings] Tapped: Sign out');
     signOut();
@@ -147,6 +226,22 @@ export default function SettingsScreen() {
 
   const timeLabel = notifTime.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
   const isPlus = profile?.is_plus ?? false;
+
+  const formatLastSynced = (dateStr: string | null): string => {
+    if (!dateStr) return 'Never';
+    const now = new Date();
+    const then = new Date(dateStr);
+    const diffSec = Math.floor((now.getTime() - then.getTime()) / 1000);
+    if (diffSec < 60) return 'Just now';
+    if (diffSec < 3600) return `${Math.floor(diffSec / 60)} minutes ago`;
+    if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} hours ago`;
+    if (diffSec < 172800) return 'Yesterday';
+    return then.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  };
+
+  const lastSyncedLabel = formatLastSynced(plaidStatus?.last_synced ?? null);
+  const institutionName = plaidStatus?.institution_name || 'Demo Bank';
+  const plaidConnected = plaidStatus?.connected ?? false;
 
   return (
     <ScrollView
@@ -284,6 +379,51 @@ export default function SettingsScreen() {
         />
       )}
 
+      {/* Bank account — Plus only */}
+      {isPlus && (
+        <>
+          <Text style={styles.sectionTitle}>Bank account</Text>
+          {plaidConnected ? (
+            <View style={styles.card}>
+              <View style={styles.bankConnectedHeader}>
+                <Text style={styles.bankCheckmark}>✓</Text>
+                <Text style={styles.bankInstitutionName}>{institutionName}</Text>
+              </View>
+              <Text style={styles.bankLastSynced}>Last synced: {lastSyncedLabel}</Text>
+              <View style={styles.bankBtnRow}>
+                <AnimatedPressable
+                  style={[styles.bankSyncBtn, syncingPlaid && { opacity: 0.7 }]}
+                  onPress={handleSyncNow}
+                  disabled={syncingPlaid}
+                >
+                  <Text style={styles.bankSyncBtnText}>{syncingPlaid ? 'Syncing...' : 'Sync now'}</Text>
+                </AnimatedPressable>
+                <AnimatedPressable
+                  style={styles.bankDisconnectBtn}
+                  onPress={handleDisconnectPlaid}
+                >
+                  <Text style={styles.bankDisconnectText}>Disconnect</Text>
+                </AnimatedPressable>
+              </View>
+            </View>
+          ) : (
+            <View style={styles.card}>
+              <Text style={styles.bankTitle}>Bank account</Text>
+              <Text style={styles.bankBody}>Connect your bank to automatically import transactions.</Text>
+              <AnimatedPressable
+                style={styles.bankConnectBtn}
+                onPress={() => {
+                  console.log('[Settings] Tapped: Connect bank');
+                  setShowPlaidModal(true);
+                }}
+              >
+                <Text style={styles.bankConnectBtnText}>Connect bank</Text>
+              </AnimatedPressable>
+            </View>
+          )}
+        </>
+      )}
+
       {/* Plus */}
       <Text style={styles.sectionTitle}>Still Good Plus</Text>
       {isPlus ? (
@@ -340,6 +480,37 @@ export default function SettingsScreen() {
           <Text style={styles.rowLabel}>Made with care 💚</Text>
         </View>
       </View>
+
+      {/* Plaid Link modal (simulated) */}
+      {/* TODO: Replace with real Plaid Link SDK when PLAID_CLIENT_ID is configured */}
+      <Modal visible={showPlaidModal} transparent animationType="slide">
+        <View style={styles.dateModalOverlay}>
+          <View style={[styles.plaidModalCard, { paddingBottom: insets.bottom + 24 }]}>
+            <Text style={styles.plaidModalTitle}>Connect your bank</Text>
+            <Text style={styles.plaidModalSubtitle}>
+              This is a demo connection. Add your Plaid credentials to enable real bank sync.
+            </Text>
+            <AnimatedPressable
+              style={[styles.plaidConnectDemoBtn, connectingPlaid && { opacity: 0.7 }]}
+              onPress={handleConnectPlaid}
+              disabled={connectingPlaid}
+            >
+              <Text style={styles.plaidConnectDemoBtnText}>
+                {connectingPlaid ? 'Connecting...' : 'Connect Demo Bank'}
+              </Text>
+            </AnimatedPressable>
+            <AnimatedPressable
+              style={styles.plaidCancelLink}
+              onPress={() => {
+                console.log('[Settings] Tapped: Cancel Plaid modal');
+                setShowPlaidModal(false);
+              }}
+            >
+              <Text style={styles.plaidCancelLinkText}>Cancel</Text>
+            </AnimatedPressable>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -553,5 +724,117 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  // Bank account section
+  bankTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginBottom: 8,
+  },
+  bankBody: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    lineHeight: 22,
+    marginBottom: 16,
+  },
+  bankConnectBtn: {
+    borderWidth: 1.5,
+    borderColor: COLORS.primary,
+    borderRadius: 10,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  bankConnectBtnText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.primary,
+  },
+  bankConnectedHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 6,
+    gap: 8,
+  },
+  bankCheckmark: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+  bankInstitutionName: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+  bankLastSynced: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    marginBottom: 16,
+  },
+  bankBtnRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  bankSyncBtn: {
+    borderWidth: 1.5,
+    borderColor: COLORS.primary,
+    borderRadius: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+  },
+  bankSyncBtnText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.primary,
+  },
+  bankDisconnectBtn: {
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+  },
+  bankDisconnectText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#DC2626',
+  },
+  // Plaid modal
+  plaidModalCard: {
+    backgroundColor: COLORS.background,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 24,
+    paddingTop: 32,
+  },
+  plaidModalTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginBottom: 12,
+  },
+  plaidModalSubtitle: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    lineHeight: 22,
+    marginBottom: 28,
+  },
+  plaidConnectDemoBtn: {
+    backgroundColor: COLORS.primary,
+    borderRadius: 12,
+    paddingVertical: 16,
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  plaidConnectDemoBtnText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  plaidCancelLink: {
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  plaidCancelLinkText: {
+    fontSize: 16,
+    color: COLORS.textSecondary,
   },
 });

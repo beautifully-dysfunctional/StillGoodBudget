@@ -80,3 +80,20 @@ export interface HomeData {
   upcoming_bills: Bill[];
   expenses: ManualExpense[];
 }
+
+export interface BillSuggestion {
+  id: string;
+  user_id: string;
+  merchant_name: string;
+  amount: number;
+  estimated_due_day: number | null;
+  occurrence_count: number;
+  is_dismissed: boolean;
+  created_at: string;
+}
+
+export interface PlaidStatus {
+  connected: boolean;
+  institution_name: string | null;
+  last_synced: string | null;
+}

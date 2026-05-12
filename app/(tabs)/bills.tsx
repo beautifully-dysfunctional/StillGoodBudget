@@ -19,8 +19,8 @@ import { Trash2 } from 'lucide-react-native';
 import { COLORS } from '@/constants/Colors';
 import { AnimatedPressable } from '@/components/AnimatedPressable';
 import { ListSkeleton } from '@/components/SkeletonLoader';
-import { listBills, createBill, updateBill, deleteBill } from '@/utils/api';
-import type { Bill } from '@/types';
+import { listBills, createBill, updateBill, deleteBill, getBillSuggestions, confirmBillSuggestion, dismissBillSuggestion } from '@/utils/api';
+import type { Bill, BillSuggestion } from '@/types';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -57,6 +57,7 @@ export default function BillsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
+  const [suggestions, setSuggestions] = useState<BillSuggestion[]>([]);
 
   const [showModal, setShowModal] = useState(false);
   const [billName, setBillName] = useState('');
@@ -69,10 +70,16 @@ export default function BillsScreen() {
   const loadBills = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     setError('');
-    console.log('[Bills] Fetching bills');
+    console.log('[Bills] Fetching bills and suggestions');
     try {
-      const data = await listBills();
+      const [data, suggestionData] = await Promise.all([
+        listBills(),
+        getBillSuggestions().catch(() => [] as BillSuggestion[]),
+      ]);
       setBills(data);
+      const activeSuggestions = suggestionData.filter((s) => !s.is_dismissed);
+      setSuggestions(activeSuggestions);
+      console.log('[Bills] Loaded', data.length, 'bills,', activeSuggestions.length, 'suggestions');
     } catch (err) {
       console.error('[Bills] Failed to load bills:', err);
       setError('Couldn\'t load your bills. Pull down to try again.');
@@ -83,6 +90,28 @@ export default function BillsScreen() {
   }, []);
 
   useFocusEffect(useCallback(() => { loadBills(); }, [loadBills]));
+
+  const handleConfirmSuggestion = async (suggestion: BillSuggestion) => {
+    console.log('[Bills] Tapped: Confirm suggestion —', suggestion.merchant_name);
+    try {
+      const result = await confirmBillSuggestion(suggestion.id);
+      console.log('[Bills] Suggestion confirmed, bill created:', result.bill.id);
+      setSuggestions((prev) => prev.filter((s) => s.id !== suggestion.id));
+      setBills((prev) => [...prev, result.bill]);
+    } catch (err) {
+      console.error('[Bills] Failed to confirm suggestion:', err);
+    }
+  };
+
+  const handleDismissSuggestion = async (suggestion: BillSuggestion) => {
+    console.log('[Bills] Tapped: Skip suggestion —', suggestion.merchant_name);
+    try {
+      await dismissBillSuggestion(suggestion.id);
+      setSuggestions((prev) => prev.filter((s) => s.id !== suggestion.id));
+    } catch (err) {
+      console.error('[Bills] Failed to dismiss suggestion:', err);
+    }
+  };
 
   const openModal = () => {
     console.log('[Bills] Tapped: Add a bill');
@@ -151,6 +180,8 @@ export default function BillsScreen() {
 
   const totalAmount = bills.reduce((sum, b) => sum + Number(b.amount), 0);
   const totalDisplay = totalAmount.toFixed(2);
+  const suggestionCount = suggestions.length;
+  const suggestionCountLabel = suggestionCount === 1 ? '1 recurring charge' : `${suggestionCount} recurring charges`;
 
   if (loading) {
     return (
@@ -175,6 +206,50 @@ export default function BillsScreen() {
         {bills.length > 0 && (
           <View style={styles.totalBadge}>
             <Text style={styles.totalText}>Total: ${totalDisplay}/cycle</Text>
+          </View>
+        )}
+
+        {/* Bill suggestions banner */}
+        {suggestionCount > 0 && (
+          <View style={styles.suggestionBanner}>
+            <View style={styles.suggestionHeader}>
+              <Text style={styles.suggestionTitle}>
+                <Text>✨ </Text>
+                <Text>We found {suggestionCountLabel}</Text>
+              </Text>
+              <Text style={styles.suggestionSubtitle}>Are these bills?</Text>
+            </View>
+            {suggestions.map((suggestion) => {
+              const suggestionAmount = Number(suggestion.amount).toFixed(2);
+              const dueDayText = suggestion.estimated_due_day
+                ? `Est. due ${ordinal(suggestion.estimated_due_day)}`
+                : 'Due day unknown';
+              const occurrenceText = `Appears ${suggestion.occurrence_count} time${suggestion.occurrence_count === 1 ? '' : 's'}`;
+              const suggestionMeta = `${occurrenceText} · ${dueDayText}`;
+              return (
+                <View key={suggestion.id} style={styles.suggestionCard}>
+                  <View style={styles.suggestionCardTop}>
+                    <Text style={styles.suggestionMerchant}>{suggestion.merchant_name}</Text>
+                    <Text style={styles.suggestionAmount}>${suggestionAmount}</Text>
+                  </View>
+                  <Text style={styles.suggestionMeta}>{suggestionMeta}</Text>
+                  <View style={styles.suggestionBtns}>
+                    <AnimatedPressable
+                      style={styles.suggestionConfirmBtn}
+                      onPress={() => handleConfirmSuggestion(suggestion)}
+                    >
+                      <Text style={styles.suggestionConfirmText}>Yes, it's a bill</Text>
+                    </AnimatedPressable>
+                    <AnimatedPressable
+                      style={styles.suggestionSkipBtn}
+                      onPress={() => handleDismissSuggestion(suggestion)}
+                    >
+                      <Text style={styles.suggestionSkipText}>Skip</Text>
+                    </AnimatedPressable>
+                  </View>
+                </View>
+              );
+            })}
           </View>
         )}
 
@@ -578,5 +653,82 @@ const styles = StyleSheet.create({
   modalCancelText: {
     fontSize: 16,
     color: COLORS.textSecondary,
+  },
+  // Bill suggestions banner
+  suggestionBanner: {
+    backgroundColor: '#EDE9FE',
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 16,
+  },
+  suggestionHeader: {
+    marginBottom: 12,
+  },
+  suggestionTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#6D28D9',
+    marginBottom: 4,
+  },
+  suggestionSubtitle: {
+    fontSize: 14,
+    color: 'rgba(109, 40, 217, 0.7)',
+  },
+  suggestionCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    padding: 14,
+    marginTop: 8,
+  },
+  suggestionCardTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  suggestionMerchant: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#1A1A1A',
+    flex: 1,
+  },
+  suggestionAmount: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#1A1A1A',
+  },
+  suggestionMeta: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    marginBottom: 12,
+  },
+  suggestionBtns: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  suggestionConfirmBtn: {
+    flex: 1,
+    backgroundColor: '#6D28D9',
+    borderRadius: 8,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  suggestionConfirmText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
+  suggestionSkipBtn: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: '#6D28D9',
+    borderRadius: 8,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  suggestionSkipText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#6D28D9',
   },
 });

@@ -11,6 +11,8 @@ import type {
   ManualExpense,
   SavingsHistory,
   HomeData,
+  BillSuggestion,
+  PlaidStatus,
 } from "@/types";
 
 export const BACKEND_URL = Constants.expoConfig?.extra?.backendUrl || "";
@@ -230,3 +232,29 @@ export const checkCycleReset = (): Promise<{ reset: boolean; new_cycle?: Paychec
 // Register/refresh push token
 export const registerPushToken = (token: string): Promise<{ success: boolean }> =>
   apiPost('/api/register-push-token', { token });
+
+// ─── Plaid ────────────────────────────────────────────────────────────────────
+
+export const getPlaidLinkToken = (): Promise<{ link_token: string }> =>
+  apiPost('/api/plaid/link-token', {});
+
+export const exchangePlaidToken = (data: { public_token: string; institution_name: string }): Promise<{ success: boolean; institution_name: string }> =>
+  apiPost('/api/plaid/exchange-token', data);
+
+export const triggerPlaidSync = (): Promise<{ synced: number; processed: number }> =>
+  apiPost('/api/plaid/sync', {});
+
+export const getPlaidStatus = (): Promise<PlaidStatus> =>
+  apiGet<PlaidStatus>('/api/plaid/status');
+
+export const disconnectPlaid = (): Promise<{ success: boolean }> =>
+  apiPost('/api/plaid/disconnect', {});
+
+export const getBillSuggestions = (): Promise<BillSuggestion[]> =>
+  apiGet<BillSuggestion[]>('/api/bill-suggestions');
+
+export const confirmBillSuggestion = (id: string): Promise<{ success: boolean; bill: Bill }> =>
+  apiPost(`/api/bill-suggestions/${id}/confirm`, {});
+
+export const dismissBillSuggestion = (id: string): Promise<{ success: boolean }> =>
+  apiPost(`/api/bill-suggestions/${id}/dismiss`, {});

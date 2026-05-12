@@ -24,6 +24,7 @@ import {
   updatePaycheckCycle,
   checkCycleReset,
   registerPushToken,
+  triggerPlaidSync,
 } from '@/utils/api';
 import type { HomeData, Bill } from '@/types';
 
@@ -67,6 +68,7 @@ export default function HomeScreen() {
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const [showPaydayBanner, setShowPaydayBanner] = useState(false);
   const bannerAnim = useRef(new Animated.Value(1)).current;
+  const [syncError, setSyncError] = useState(false);
 
   // On mount: check cycle reset + refresh push token
   useEffect(() => {
@@ -125,6 +127,18 @@ export default function HomeScreen() {
       const homeData = await getHomeData();
       setData(homeData);
       Animated.timing(fadeAnim, { toValue: 1, duration: 300, useNativeDriver: true }).start();
+
+      // Fire-and-forget Plaid sync for Plus users only
+      if (homeData.profile.is_plus) {
+        console.log('[Home] Plus user — triggering background Plaid sync');
+        triggerPlaidSync()
+          .then((result) => console.log('[Home] Plaid sync complete:', result))
+          .catch(() => {
+            console.log('[Home] Plaid sync failed — showing sync error card');
+            setSyncError(true);
+            setTimeout(() => setSyncError(false), 10000);
+          });
+      }
     } catch (err) {
       console.error('[Home] Failed to load home data:', err);
       setError('Couldn\'t load your data. Pull down to try again.');
@@ -314,6 +328,17 @@ export default function HomeScreen() {
                 <Text style={styles.pocketActionText}>Take it out</Text>
               </AnimatedPressable>
             </View>
+          </View>
+        )}
+
+        {/* Sync error card — Plus users only, auto-clears after 10s */}
+        {syncError && (
+          <View style={styles.syncErrorCard}>
+            <View style={styles.syncErrorRow}>
+              <Text style={styles.syncErrorIcon}>🔄</Text>
+              <Text style={styles.syncErrorTitle}>Bank sync paused</Text>
+            </View>
+            <Text style={styles.syncErrorBody}>We'll try again soon. Your data is safe.</Text>
           </View>
         )}
 
@@ -781,5 +806,31 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#065F46',
     textAlign: 'center',
+  },
+  syncErrorCard: {
+    backgroundColor: '#FEF3C7',
+    borderRadius: 16,
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+    marginBottom: 16,
+  },
+  syncErrorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 6,
+  },
+  syncErrorIcon: {
+    fontSize: 16,
+  },
+  syncErrorTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#92400E',
+  },
+  syncErrorBody: {
+    fontSize: 14,
+    color: '#92400E',
+    lineHeight: 22,
   },
 });
