@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { ThemeProvider, DarkTheme, DefaultTheme } from '@react-navigation/native';
-import { useColorScheme, View } from 'react-native';
+import { useColorScheme, Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
@@ -47,6 +47,42 @@ function NavigationGuard({ children }: { children: React.ReactNode }) {
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+
+    let subscription: { remove: () => void } | null = null;
+
+    try {
+      const Notifications = require('expo-notifications');
+
+      Notifications.setNotificationHandler({
+        handleNotification: async () => ({
+          shouldShowAlert: true,
+          shouldPlaySound: true,
+          shouldSetBadge: false,
+        }),
+      });
+
+      console.log('[Layout] Setting up notification response listener');
+      subscription = Notifications.addNotificationResponseReceivedListener(
+        (response: { notification: { request: { content: { data?: { type?: string } } } } }) => {
+          const type = response.notification.request.content.data?.type;
+          console.log('[Layout] Notification tapped — type:', type);
+          router.replace('/(tabs)');
+        }
+      );
+    } catch (e) {
+      console.log('[Layout] Notification setup skipped:', e);
+    }
+
+    return () => {
+      if (subscription) {
+        subscription.remove();
+      }
+    };
+  }, []);
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>

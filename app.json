@@ -35,7 +35,13 @@
       "expo-web-browser",
       "expo-secure-store",
       "expo-apple-authentication",
-      ["expo-notifications", { "icon": "./assets/images/app-icon-dpl.png", "color": "#4CAF82" }]
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/app-icon-dpl.png",
+          "color": "#4CAF82"
+        }
+      ]
     ],
     "scheme": "stillgood",
     "experiments": {

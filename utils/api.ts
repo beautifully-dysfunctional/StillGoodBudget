@@ -222,3 +222,11 @@ export const listSavings = (): Promise<SavingsHistory[]> =>
 
 export const createSavingsEntry = (data: Partial<SavingsHistory>): Promise<SavingsHistory> =>
   apiPost<SavingsHistory>("/api/savings", data);
+
+// Trigger cycle reset check (call on every app launch)
+export const checkCycleReset = (): Promise<{ reset: boolean; new_cycle?: PaycheckCycle; next_pay_date?: string }> =>
+  apiPost('/api/cycle-reset', {});
+
+// Register/refresh push token
+export const registerPushToken = (token: string): Promise<{ success: boolean }> =>
+  apiPost('/api/register-push-token', { token });

@@ -22,6 +22,8 @@ import {
   createExpense,
   recalculateCycle,
   updatePaycheckCycle,
+  checkCycleReset,
+  registerPushToken,
 } from '@/utils/api';
 import type { HomeData, Bill } from '@/types';
 
@@ -63,6 +65,55 @@ export default function HomeScreen() {
   const [savingPocket, setSavingPocket] = useState(false);
 
   const fadeAnim = useRef(new Animated.Value(0)).current;
+  const [showPaydayBanner, setShowPaydayBanner] = useState(false);
+  const bannerAnim = useRef(new Animated.Value(1)).current;
+
+  // On mount: check cycle reset + refresh push token
+  useEffect(() => {
+    const runOnMount = async () => {
+      // Check cycle reset silently
+      try {
+        console.log('[Home] Checking cycle reset');
+        const result = await checkCycleReset();
+        console.log('[Home] Cycle reset result:', result);
+        if (result.reset) {
+          console.log('[Home] New payday detected — showing banner');
+          bannerAnim.setValue(1);
+          setShowPaydayBanner(true);
+          setTimeout(() => {
+            Animated.timing(bannerAnim, {
+              toValue: 0,
+              duration: 500,
+              useNativeDriver: true,
+            }).start(() => {
+              setShowPaydayBanner(false);
+            });
+          }, 3000);
+        }
+      } catch (e) {
+        console.log('[Home] Cycle reset check skipped:', e);
+      }
+
+      // Refresh push token silently
+      if (Platform.OS !== 'web') {
+        try {
+          const Notifications = require('expo-notifications');
+          const { status } = await Notifications.getPermissionsAsync();
+          if (status === 'granted') {
+            const tokenData = await Notifications.getExpoPushTokenAsync();
+            if (tokenData.data) {
+              console.log('[Home] Refreshing push token');
+              await registerPushToken(tokenData.data);
+            }
+          }
+        } catch (e) {
+          console.log('[Home] Push token refresh skipped:', e);
+        }
+      }
+    };
+
+    runOnMount();
+  }, []);
 
   const loadData = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -197,6 +248,13 @@ export default function HomeScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.background }}>
+      {/* Payday banner */}
+      {showPaydayBanner && (
+        <Animated.View style={[styles.paydayBanner, { opacity: bannerAnim, top: insets.top }]}>
+          <Text style={styles.paydayBannerText}>New payday! Fresh start 💚</Text>
+        </Animated.View>
+      )}
+
       <Animated.ScrollView
         style={{ opacity: fadeAnim }}
         contentContainerStyle={[styles.scroll, { paddingTop: insets.top + 20, paddingBottom: 120 }]}
@@ -704,5 +762,21 @@ const styles = StyleSheet.create({
   cancelText: {
     fontSize: 16,
     color: COLORS.textSecondary,
+  },
+  paydayBanner: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    zIndex: 10,
+    backgroundColor: '#D1FAE5',
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+    alignItems: 'center',
+  },
+  paydayBannerText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#065F46',
+    textAlign: 'center',
   },
 });
