@@ -1,0 +1,13 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1778586741702,
+      "tag": "20260512115221_funny_piledriver",
+      "breakpoints": true
+    }
+  ]
+}
