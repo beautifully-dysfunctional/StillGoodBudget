@@ -35,13 +35,16 @@ interface FloatingTabBarProps {
   containerWidth?: number;
   borderRadius?: number;
   bottomMargin?: number;
+  /** Optional override for tab press. Return true if handled (prevents default navigation). */
+  onTabPress?: (tab: TabBarItem) => boolean;
 }
 
 export default function FloatingTabBar({
   tabs,
   containerWidth = screenWidth / 2.5,
   borderRadius = 35,
-  bottomMargin
+  bottomMargin,
+  onTabPress,
 }: FloatingTabBarProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -94,8 +97,12 @@ export default function FloatingTabBar({
     }
   }, [activeTabIndex, animatedValue]);
 
-  const handleTabPress = (route: Href) => {
-    router.push(route);
+  const handleTabPress = (tab: TabBarItem) => {
+    if (onTabPress) {
+      const handled = onTabPress(tab);
+      if (handled) return;
+    }
+    router.push(tab.route);
   };
 
   // Remove unnecessary tabBarStyle animation to prevent flickering
@@ -178,7 +185,7 @@ export default function FloatingTabBar({
                 <TouchableOpacity
                   key={index} // Use index as key
                   style={styles.tab}
-                  onPress={() => handleTabPress(tab.route)}
+                  onPress={() => handleTabPress(tab)}
                   activeOpacity={0.7}
                 >
                   <View key={index} style={styles.tabContent}>

@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Stack, useRouter, useSegments, Redirect, usePathname } from 'expo-router';
+import { Stack, useRouter, useSegments, usePathname } from 'expo-router';
 import { ThemeProvider, DarkTheme, DefaultTheme } from '@react-navigation/native';
 import { useColorScheme, Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { WidgetProvider } from '@/contexts/WidgetContext';
-import { SubscriptionProvider, useSubscription } from "@/contexts/SubscriptionContext";
+import { SubscriptionProvider } from "@/contexts/SubscriptionContext";
 import { getProfile } from '@/utils/api';
 import { isOnboardingComplete } from "@/utils/onboardingStorage";
 
@@ -60,48 +60,9 @@ function NavigationGuard({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-function SubscriptionRedirect() {
-  const { isSubscribed, loading } = useSubscription();
-  const { user, loading: authLoading } = useAuth();
-  const router = useRouter();
-  const pathname = usePathname();
-
-  useEffect(() => {
-    if (loading || authLoading) return;
-    const onAuthScreen = pathname === "/auth";
-    if (onAuthScreen) return;
-    if (!user) {
-      router.replace("/auth");
-      return;
-    }
-    const onOnboarding = pathname.startsWith("/onboarding");
-    if (onOnboarding) return;
-
-    let cancelled = false;
-    isOnboardingComplete().then((done) => {
-      if (cancelled) return;
-      if (!done) {
-        router.replace("/onboarding");
-        return;
-      }
-      const onPaywall = pathname === "/paywall";
-      if (onPaywall) return;
-      if (!isSubscribed) {
-        router.replace("/paywall");
-      }
-    }).catch(() => {
-      if (cancelled) return;
-      const onPaywall = pathname === "/paywall";
-      if (onPaywall) return;
-      if (!isSubscribed) {
-        router.replace("/paywall");
-      }
-    });
-    return () => { cancelled = true; };
-  }, [isSubscribed, loading, authLoading, pathname, user, router]);
-
-  return null;
-}
+// SubscriptionRedirect removed — Plus is a soft gate.
+// Free users can use the app; Plus features show the paywall inline.
+// The paywall is accessible via Settings, Savings tab, and Plus badges.
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
@@ -150,7 +111,6 @@ export default function RootLayout() {
         <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
           <AuthProvider>
         <SubscriptionProvider>
-          <SubscriptionRedirect />
             <WidgetProvider>
               <NavigationGuard>
 

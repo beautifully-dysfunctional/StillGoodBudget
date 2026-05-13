@@ -1,27 +1,12 @@
-import { useEffect, useState } from "react";
-import { useRouter, usePathname } from "expo-router";
-import { useSubscription } from "@/contexts/SubscriptionContext";
-import { useAuth } from "@/contexts/AuthContext";
-import { isOnboardingComplete } from "@/utils/onboardingStorage";
-
+/**
+ * useSubscriptionGuard — no-op.
+ *
+ * Plus is a soft gate in Still Good. Free users can use the app;
+ * Plus features show the paywall inline via PlusBadge, tab intercepts,
+ * and the Settings upgrade card.
+ *
+ * Kept as a stub so existing call sites don't break.
+ */
 export function useSubscriptionGuard() {
-  const { isSubscribed, loading } = useSubscription();
-  const { user } = useAuth();
-  const router = useRouter();
-  const pathname = usePathname();
-  const [onboardingDone, setOnboardingDone] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    isOnboardingComplete()
-      .then(setOnboardingDone)
-      .catch(() => setOnboardingDone(true));
-  }, [pathname]);
-
-  useEffect(() => {
-    if (loading || onboardingDone === null || !onboardingDone) return;
-    if (!user) return;
-    if (!isSubscribed) {
-      router.replace("/paywall");
-    }
-  }, [isSubscribed, loading, onboardingDone, user, router]);
+  // No-op: soft gate model — free users are not force-redirected to paywall
 }

@@ -9,12 +9,13 @@ import {
   Modal,
   Platform,
   Alert,
+  Linking,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { COLORS } from '@/constants/Colors';
-import { AnimatedPressable } from '@/components/AnimatedPressable';
+import { AnimatedPressable, PlusBadge } from '@/components/AnimatedPressable';
 import {
   getProfile,
   updateProfile,
@@ -28,12 +29,14 @@ import {
   disconnectPlaid,
 } from '@/utils/api';
 import { useAuth } from '@/contexts/AuthContext';
+import { useSubscription } from '@/contexts/SubscriptionContext';
 import type { UserProfile, IncomeSource, Budget, PlaidStatus } from '@/types';
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { user, signOut } = useAuth();
+  const { isPlus: isRCPlus } = useSubscription();
 
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [incomeSource, setIncomeSource] = useState<IncomeSource | null>(null);
@@ -225,7 +228,8 @@ export default function SettingsScreen() {
   };
 
   const timeLabel = notifTime.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
-  const isPlus = profile?.is_plus ?? false;
+  // Use RC context as source of truth; fall back to profile for initial render
+  const isPlus = isRCPlus || (profile?.is_plus ?? false);
 
   const formatLastSynced = (dateStr: string | null): string => {
     if (!dateStr) return 'Never';
@@ -379,11 +383,14 @@ export default function SettingsScreen() {
         />
       )}
 
-      {/* Bank account — Plus only */}
-      {isPlus && (
-        <>
-          <Text style={styles.sectionTitle}>Bank account</Text>
-          {plaidConnected ? (
+      {/* Bank account — visible to all, gated for free users */}
+      <>
+        <View style={styles.sectionTitleRow}>
+          <Text style={[styles.sectionTitle, { marginBottom: 0, marginTop: 0 }]}>Bank account</Text>
+          <PlusBadge isPlus={isPlus} marginLeft={8} />
+        </View>
+        {isPlus ? (
+          plaidConnected ? (
             <View style={styles.card}>
               <View style={styles.bankConnectedHeader}>
                 <Text style={styles.bankCheckmark}>✓</Text>
@@ -420,42 +427,58 @@ export default function SettingsScreen() {
                 <Text style={styles.bankConnectBtnText}>Connect bank</Text>
               </AnimatedPressable>
             </View>
-          )}
-        </>
-      )}
+          )
+        ) : (
+          <View style={styles.card}>
+            <Text style={styles.bankTitle}>Bank account</Text>
+            <Text style={styles.bankBody}>Connect your bank to automatically import transactions.</Text>
+            <AnimatedPressable
+              style={styles.bankConnectBtn}
+              onPress={() => {
+                console.log('[Settings] Tapped: Connect bank (free user → paywall)');
+                router.push('/paywall');
+              }}
+            >
+              <Text style={styles.bankConnectBtnText}>Connect bank</Text>
+            </AnimatedPressable>
+          </View>
+        )}
+      </>
 
       {/* Plus */}
       <Text style={styles.sectionTitle}>Still Good Plus</Text>
       {isPlus ? (
-        <View style={[styles.card, styles.plusCard]}>
-          <Text style={styles.plusBadge}>Still Good Plus ✨</Text>
-          <Text style={styles.plusActiveText}>You have access to all Plus features.</Text>
+        <View style={[styles.card, styles.plusActiveCard]}>
+          <Text style={styles.plusActiveTitle}>Still Good Plus ✨</Text>
+          <Text style={styles.plusActiveSubtitle}>
+            You're all set. Thanks for supporting Still Good.
+          </Text>
+          {profile?.created_at && (
+            <Text style={styles.memberSince}>
+              Member since {new Date(profile.created_at).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+            </Text>
+          )}
+          <View style={styles.divider} />
           <AnimatedPressable
-            style={styles.manageSubBtn}
+            style={styles.manageSubRow}
             onPress={() => {
               console.log('[Settings] Tapped: Manage subscription');
-              router.push('/paywall');
+              const url = Platform.OS === 'android'
+                ? 'https://play.google.com/store/account/subscriptions'
+                : 'https://apps.apple.com/account/subscriptions';
+              Linking.openURL(url).catch(() => {});
             }}
           >
             <Text style={styles.manageSubText}>Manage subscription</Text>
+            <Text style={styles.manageSubChevron}>›</Text>
           </AnimatedPressable>
         </View>
       ) : (
-        <View style={[styles.card, styles.upgradeCard]}>
-          <Text style={styles.upgradeTitle}>Upgrade to Still Good Plus</Text>
-          <View style={styles.featureList}>
-            {[
-              { icon: '🔗', text: 'Plaid bank sync — auto-import transactions' },
-              { icon: '📊', text: 'Savings history across every cycle' },
-              { icon: '🤖', text: 'Auto-detected bills from your bank' },
-              { icon: '💚', text: 'Priority support from the Still Good team' },
-            ].map((f) => (
-              <View key={f.text} style={styles.featureRow}>
-                <Text style={styles.featureIcon}>{f.icon}</Text>
-                <Text style={styles.featureText}>{f.text}</Text>
-              </View>
-            ))}
-          </View>
+        <View style={[styles.card, styles.freeCard]}>
+          <Text style={styles.freeTitle}>Still Good — Free plan</Text>
+          <Text style={styles.freeSubtitle}>
+            Upgrade to unlock bank sync, savings history, and auto-detected bills.
+          </Text>
           <AnimatedPressable
             style={styles.upgradeBtn}
             onPress={() => {
@@ -463,7 +486,7 @@ export default function SettingsScreen() {
               router.push('/paywall');
             }}
           >
-            <Text style={styles.upgradeBtnText}>Upgrade — $3.99/month</Text>
+            <Text style={styles.upgradeBtnText}>Upgrade to Plus</Text>
           </AnimatedPressable>
         </View>
       )}
@@ -534,6 +557,7 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     marginBottom: 10,
     marginTop: 8,
+    // When inside sectionTitleRow, margin is handled by the row
   },
   card: {
     backgroundColor: COLORS.surface,
@@ -661,62 +685,72 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.primary,
   },
-  plusCard: {
-    borderColor: COLORS.primary,
-    borderWidth: 1.5,
+  sectionTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 10,
+    marginTop: 8,
   },
-  plusBadge: {
+  // Plus active card (purple)
+  plusActiveCard: {
+    backgroundColor: '#EDE9FE',
+    borderColor: 'transparent',
+  },
+  plusActiveTitle: {
     fontSize: 17,
     fontWeight: '700',
-    color: COLORS.primary,
+    color: '#6D28D9',
     marginBottom: 6,
   },
-  plusActiveText: {
+  plusActiveSubtitle: {
     fontSize: 14,
-    color: COLORS.textSecondary,
-    marginBottom: 12,
+    color: '#6D28D9',
+    opacity: 0.8,
     lineHeight: 20,
+    marginBottom: 8,
   },
-  manageSubBtn: {
+  memberSince: {
+    fontSize: 12,
+    color: '#6D28D9',
+    opacity: 0.6,
+    marginBottom: 12,
+  },
+  manageSubRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     paddingVertical: 8,
   },
   manageSubText: {
-    fontSize: 14,
-    color: COLORS.primary,
+    fontSize: 15,
+    color: '#6D28D9',
     fontWeight: '600',
   },
-  upgradeCard: {
-    backgroundColor: COLORS.plus,
-    borderColor: 'transparent',
+  manageSubChevron: {
+    fontSize: 20,
+    color: '#6D28D9',
+    fontWeight: '300',
   },
-  upgradeTitle: {
+  // Free plan card (gray)
+  freeCard: {
+    backgroundColor: '#F9FAFB',
+    borderColor: COLORS.border,
+  },
+  freeTitle: {
     fontSize: 17,
     fontWeight: '700',
-    color: COLORS.plusText,
+    color: COLORS.text,
+    marginBottom: 6,
+  },
+  freeSubtitle: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    lineHeight: 20,
     marginBottom: 16,
   },
-  featureList: {
-    gap: 10,
-    marginBottom: 20,
-  },
-  featureRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-  },
-  featureIcon: {
-    fontSize: 16,
-    marginTop: 1,
-  },
-  featureText: {
-    fontSize: 14,
-    color: COLORS.plusText,
-    flex: 1,
-    lineHeight: 20,
-  },
   upgradeBtn: {
-    backgroundColor: COLORS.plusText,
-    borderRadius: 10,
+    backgroundColor: COLORS.primary,
+    borderRadius: 12,
     paddingVertical: 14,
     alignItems: 'center',
   },

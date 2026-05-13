@@ -17,9 +17,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
 import { Trash2 } from 'lucide-react-native';
 import { COLORS } from '@/constants/Colors';
-import { AnimatedPressable } from '@/components/AnimatedPressable';
+import { AnimatedPressable, PlusBadge } from '@/components/AnimatedPressable';
 import { ListSkeleton } from '@/components/SkeletonLoader';
 import { listBills, createBill, updateBill, deleteBill, getBillSuggestions, confirmBillSuggestion, dismissBillSuggestion } from '@/utils/api';
+import { useSubscription } from '@/contexts/SubscriptionContext';
 import type { Bill, BillSuggestion } from '@/types';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -53,6 +54,7 @@ function ordinal(n: number): string {
 
 export default function BillsScreen() {
   const insets = useSafeAreaInsets();
+  const { isPlus } = useSubscription();
   const [bills, setBills] = useState<Bill[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -213,10 +215,13 @@ export default function BillsScreen() {
         {suggestionCount > 0 && (
           <View style={styles.suggestionBanner}>
             <View style={styles.suggestionHeader}>
-              <Text style={styles.suggestionTitle}>
-                <Text>✨ </Text>
-                <Text>We found {suggestionCountLabel}</Text>
-              </Text>
+              <View style={styles.suggestionTitleRow}>
+                <Text style={styles.suggestionTitle}>
+                  <Text>✨ </Text>
+                  <Text>We found {suggestionCountLabel}</Text>
+                </Text>
+                <PlusBadge isPlus={isPlus} marginLeft={8} />
+              </View>
               <Text style={styles.suggestionSubtitle}>Are these bills?</Text>
             </View>
             {suggestions.map((suggestion) => {
@@ -664,11 +669,15 @@ const styles = StyleSheet.create({
   suggestionHeader: {
     marginBottom: 12,
   },
+  suggestionTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
   suggestionTitle: {
     fontSize: 16,
     fontWeight: '700',
     color: '#6D28D9',
-    marginBottom: 4,
   },
   suggestionSubtitle: {
     fontSize: 14,

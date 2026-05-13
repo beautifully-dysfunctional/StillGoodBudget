@@ -33,6 +33,7 @@ import * as SecureStore from "expo-secure-store";
 
 // Import auth hook for user syncing (validated at setup time)
 import { useAuth } from "./AuthContext";
+import { updateProfile } from "@/utils/api";
 
 // Read API keys from app.json (expo.extra)
 const extra = Constants.expoConfig?.extra || {};
@@ -55,6 +56,8 @@ const NATIVE_PURCHASE_KEY = `rc_subscribed_${_PROJECT_SCOPE}`;
 interface SubscriptionContextType {
   /** Whether the user has an active subscription */
   isSubscribed: boolean;
+  /** Alias for isSubscribed — use this for Plus feature gating */
+  isPlus: boolean;
   /** All offerings from RevenueCat */
   offerings: PurchasesOfferings | null;
   /** The current/default offering */
@@ -223,7 +226,7 @@ export function SubscriptionProvider({ children }: SubscriptionProviderProps) {
     };
   }, []);
 
-  // Sync RevenueCat user ID with authenticated user
+  // Sync RevenueCat user ID with authenticated user + sync Plus status to backend
   useEffect(() => {
     if (!isConfigured || isWeb) return;
     if (authLoading) return; // Don't logOut while auth is still loading
@@ -237,13 +240,29 @@ export function SubscriptionProvider({ children }: SubscriptionProviderProps) {
           // Anonymous user - only log out once auth has fully resolved
           await Purchases.logOut();
         }
-        await checkSubscription();
+        // Check subscription and silently sync to backend
+        const customerInfo = await Purchases.getCustomerInfo();
+        const hasEntitlement =
+          typeof customerInfo.entitlements.active[ENTITLEMENT_ID] !== "undefined";
+        if (hasEntitlement || !__DEV__) {
+          setIsSubscribed(hasEntitlement);
+        }
+        if (hasEntitlement) {
+          await SecureStore.setItemAsync(NATIVE_PURCHASE_KEY, "true").catch(() => {});
+        } else if (!__DEV__) {
+          await SecureStore.setItemAsync(NATIVE_PURCHASE_KEY, "false").catch(() => {});
+        }
+        // Sync to backend silently (no loading state shown to user)
+        if (user?.id) {
+          await syncPlusStatusToBackend(hasEntitlement);
+        }
       } catch (error) {
         console.error("[RevenueCat] Failed to update user:", error);
       }
     };
 
     updateUser();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id, isConfigured, authLoading]);
 
   const fetchOfferings = async () => {
@@ -282,6 +301,18 @@ export function SubscriptionProvider({ children }: SubscriptionProviderProps) {
       // Don't reset isSubscribed on error — the customerInfoUpdateListener
       // already set it from local cache after configure(). Overriding with false
       // would incorrectly show the paywall to subscribed users on network errors.
+    }
+  };
+
+  // Silently sync RevenueCat entitlement status to the backend profile.
+  // Called after user authenticates and RC is configured.
+  const syncPlusStatusToBackend = async (hasEntitlement: boolean) => {
+    try {
+      await updateProfile({ is_plus: hasEntitlement });
+      console.log("[RevenueCat] Synced is_plus to backend:", hasEntitlement);
+    } catch (err) {
+      // Non-fatal — backend will be updated on next successful sync
+      console.warn("[RevenueCat] Failed to sync is_plus to backend:", err);
     }
   };
 
@@ -350,6 +381,7 @@ export function SubscriptionProvider({ children }: SubscriptionProviderProps) {
     <SubscriptionContext.Provider
       value={{
         isSubscribed,
+        isPlus: isSubscribed,
         offerings,
         currentOffering,
         packages,

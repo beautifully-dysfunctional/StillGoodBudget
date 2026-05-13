@@ -1,9 +1,8 @@
 import React from 'react';
-import { Stack } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
 import { View, useWindowDimensions } from 'react-native';
 import FloatingTabBar, { TabBarItem } from '@/components/FloatingTabBar';
-import { useAuth } from '@/contexts/AuthContext';
-import { getProfile } from '@/utils/api';
+import { useSubscription } from '@/contexts/SubscriptionContext';
 
 const BASE_TABS: TabBarItem[] = [
   { name: 'index', route: '/(tabs)', icon: 'home', label: 'Home' },
@@ -16,23 +15,16 @@ const SAVINGS_TAB: TabBarItem = {
   name: 'savings',
   route: '/(tabs)/savings',
   icon: 'savings',
-  label: 'Savings',
+  label: 'Savings ✨',
 };
 
 export default function TabLayoutIOS() {
   const { width } = useWindowDimensions();
-  const { user } = useAuth();
-  const [isPlus, setIsPlus] = React.useState(false);
+  const { isPlus } = useSubscription();
+  const router = useRouter();
 
-  React.useEffect(() => {
-    if (user) {
-      getProfile()
-        .then((profile) => setIsPlus(profile.is_plus))
-        .catch(() => {});
-    }
-  }, [user]);
-
-  const tabs = isPlus ? [...BASE_TABS, SAVINGS_TAB] : BASE_TABS;
+  // Always show Savings tab — free users are intercepted on press
+  const tabs = [...BASE_TABS, SAVINGS_TAB];
   const containerWidth = width - 48;
 
   return (
@@ -44,7 +36,17 @@ export default function TabLayoutIOS() {
         <Stack.Screen name="settings" />
         <Stack.Screen name="savings" />
       </Stack>
-      <FloatingTabBar tabs={tabs} containerWidth={containerWidth} />
+      <FloatingTabBar
+        tabs={tabs}
+        containerWidth={containerWidth}
+        onTabPress={(tab) => {
+          if (tab.name === 'savings' && !isPlus) {
+            router.push('/paywall');
+            return true; // handled
+          }
+          return false; // let default navigation happen
+        }}
+      />
     </View>
   );
 }
