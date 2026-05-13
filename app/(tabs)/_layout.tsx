@@ -3,6 +3,7 @@ import { Stack, useRouter } from 'expo-router';
 import { View, useWindowDimensions } from 'react-native';
 import FloatingTabBar, { TabBarItem } from '@/components/FloatingTabBar';
 import { useSubscription } from '@/contexts/SubscriptionContext';
+import { useSubscriptionGuard } from "@/hooks/useSubscriptionGuard";
 
 const BASE_TABS: TabBarItem[] = [
   { name: 'index', route: '/(tabs)', icon: 'home', label: 'Home' },
@@ -19,6 +20,8 @@ const SAVINGS_TAB: TabBarItem = {
 };
 
 export default function TabLayout() {
+  useSubscriptionGuard();
+
   const { width } = useWindowDimensions();
   const { isPlus } = useSubscription();
   const router = useRouter();

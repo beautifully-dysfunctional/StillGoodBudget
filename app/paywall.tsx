@@ -1,13 +1,11 @@
 /**
- * Paywall Screen — Still Good Plus
+ * Paywall Screen
  *
- * Shows monthly + annual plans side-by-side.
- * Annual is selected by default (better value).
- * On purchase: syncs is_plus to backend, shows "Welcome to Plus 💚" toast.
- * Session guard: if dismissed once this session, won't re-show automatically.
+ * Shows subscription options and handles purchases.
+ * On web, displays features and prompts user to download the app.
  */
 
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState } from "react";
 import {
   View,
   Text,
@@ -15,9 +13,10 @@ import {
   ScrollView,
   TouchableOpacity,
   ActivityIndicator,
+  Alert,
   Platform,
+  Linking,
   Dimensions,
-  Animated,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -25,44 +24,44 @@ import { useRouter } from "expo-router";
 import { PurchasesPackage } from "react-native-purchases";
 
 import { useSubscription } from "@/contexts/SubscriptionContext";
-import { updateProfile } from "@/utils/api";
-
-// Session guard — set to true on any dismiss/back so paywall won't auto-show again this session
-let paywallDismissedThisSession = false;
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
 
 // Premium features for the paywall
 const FEATURES = [
   {
-    icon: "🏦",
-    title: "Automatic Bank Sync",
-    description: "Connect your bank via Plaid and keep your budget up to date automatically.",
+    icon: "✓",
+    title: "Smart Expiry Tracking",
+    description: "Get alerts before food expires so nothing goes to waste",
   },
   {
-    icon: "📅",
-    title: "Auto-Budget on Payday",
-    description: "Your budget resets and fills itself every time you get paid.",
+    icon: "$",
+    title: "Savings Analytics",
+    description: "See exactly how much money you save by reducing food waste",
   },
   {
-    icon: "💰",
-    title: "Savings History",
-    description: "Track your savings progress across every budget cycle.",
+    icon: "★",
+    title: "Unlimited Items",
+    description: "Track as many pantry items as you need with no limits",
   },
   {
-    icon: "🧾",
-    title: "Auto-Detected Bills",
-    description: "Bills are spotted from your transactions so nothing slips through.",
+    icon: "⚡",
+    title: "Bill Insights",
+    description: "Advanced bill tracking and spending breakdowns",
   },
 ];
 
-// Product IDs from RevenueCat dashboard
-const ANNUAL_PRODUCT_ID = "stillgood_plus_annual";
-const MONTHLY_PRODUCT_ID = "stillgood_plus_monthly";
+// Customize: Your app's colors
+const colors = {
+  primary: "#007AFF",
+  success: "#34C759",
+  warning: "#FF9500",
+};
 
 export default function PaywallScreen() {
   const router = useRouter();
 
+  // Get subscription state and methods from context
   const {
     packages,
     loading,
@@ -74,77 +73,34 @@ export default function PaywallScreen() {
     mockNativePurchase,
   } = useSubscription();
 
-  // Find annual and monthly packages by product ID
-  const annualPkg = packages.find((p) =>
-    p.product?.productIdentifier === ANNUAL_PRODUCT_ID ||
-    p.identifier?.includes("annual") ||
-    p.identifier === "$rc_annual"
-  ) || null;
-  const monthlyPkg = packages.find((p) =>
-    p.product?.productIdentifier === MONTHLY_PRODUCT_ID ||
-    p.identifier?.includes("monthly") ||
-    p.identifier === "$rc_monthly"
-  ) || null;
-
-  // Default selection = annual (better value)
-  const [selectedPackage, setSelectedPackage] = useState<PurchasesPackage | null>(null);
+  const [selectedPackage, setSelectedPackage] =
+    useState<PurchasesPackage | null>(packages[0] || null);
   const [purchasing, setPurchasing] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  const [webMockState, setWebMockState] = useState<"idle" | "processing">("idle");
+  const [webMockDialogState, setWebMockDialogState] = useState<"hidden" | "selecting" | "failed">("hidden");
 
-  // Toast state
-  const toastOpacity = useRef(new Animated.Value(0)).current;
-  const [toastMessage, setToastMessage] = useState("");
-
-  const showToast = (message: string) => {
-    setToastMessage(message);
-    Animated.sequence([
-      Animated.timing(toastOpacity, { toValue: 1, duration: 300, useNativeDriver: true }),
-      Animated.delay(2400),
-      Animated.timing(toastOpacity, { toValue: 0, duration: 300, useNativeDriver: true }),
-    ]).start();
-  };
-
-  // Set default selection to annual when packages load
-  useEffect(() => {
+  // Update selected package when packages load
+  React.useEffect(() => {
     if (packages.length > 0 && !selectedPackage) {
-      // Prefer annual, fall back to first package
-      const preferred = annualPkg || packages[0];
-      setSelectedPackage(preferred);
+      setSelectedPackage(packages[0]);
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [packages]);
-
-  const dismiss = () => {
-    paywallDismissedThisSession = true;
-    router.back();
-  };
+  }, [packages, selectedPackage]);
 
   // Handle purchase
   const handlePurchase = async () => {
     if (!selectedPackage) return;
+
     try {
       setPurchasing(true);
       const success = await purchasePackage(selectedPackage);
       if (success) {
-        // Sync is_plus to backend
-        try {
-          await updateProfile({ is_plus: true });
-        } catch (syncErr) {
-          console.warn("[Paywall] Failed to sync is_plus:", syncErr);
-        }
-        paywallDismissedThisSession = true;
-        showToast("Welcome to Plus 💚");
-        // Brief delay so toast is visible before dismissing
-        setTimeout(() => {
-          router.back();
-        }, 600);
+        Alert.alert("Welcome!", "Thank you for your purchase.", [
+          { text: "OK", onPress: () => router.replace("/(tabs)/(home)") },
+        ]);
       }
-      // Cancelled: dismiss quietly, no popup
     } catch (error: any) {
-      // Only show error for non-cancellation failures
-      if (!error?.userCancelled) {
-        showToast("Something went wrong. Please try again.");
-      }
+      Alert.alert("Purchase Failed", error.message || "Please try again.");
     } finally {
       setPurchasing(false);
     }
@@ -156,81 +112,95 @@ export default function PaywallScreen() {
       setRestoring(true);
       const restored = await restorePurchases();
       if (restored) {
-        try { await updateProfile({ is_plus: true }); } catch {}
-        paywallDismissedThisSession = true;
-        showToast("Purchases restored 💚");
-        setTimeout(() => router.back(), 600);
+        Alert.alert("Restored!", "Your subscription has been restored.", [
+          { text: "OK", onPress: () => router.replace("/(tabs)/(home)") },
+        ]);
       } else {
-        showToast("No previous purchases found.");
+        Alert.alert(
+          "No Purchases Found",
+          "We couldn't find any previous purchases."
+        );
       }
-    } catch {
-      showToast("Something went wrong. Please try again.");
+    } catch (error: any) {
+      Alert.alert("Restore Failed", error.message || "Please try again.");
     } finally {
       setRestoring(false);
     }
   };
 
-  // Feature icon background colors
-  const featureIconColors = [
-    "rgba(255, 215, 0, 0.25)",
-    "rgba(76, 217, 100, 0.25)",
-    "rgba(255, 149, 0, 0.25)",
-    "rgba(90, 200, 250, 0.25)",
-  ];
+  const handleClose = () => {
+    router.replace("/(tabs)/(home)");
+  };
 
-  // Loading state
-  if (loading) {
-    return (
-      <View style={styles.container}>
-        <LinearGradient
-          colors={["#2D7A55", "#4CAF82", "#7ECBA1"]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.gradientBackground}
-        >
-          <View style={[styles.floatingOrb, styles.orb1]} />
-          <View style={[styles.floatingOrb, styles.orb2]} />
-          <View style={[styles.floatingOrb, styles.orb3]} />
-          <SafeAreaView edges={["top", "bottom"]} style={styles.safeArea}>
-            <View style={styles.centeredContainer}>
-              <ActivityIndicator size="large" color="#fff" />
-              <Text style={styles.loadingText}>Loading...</Text>
-            </View>
-          </SafeAreaView>
-        </LinearGradient>
-      </View>
+  // Handle web mock purchase (replicates RevenueCat test store flow for web preview)
+  // Note: Alert.alert with multiple buttons silently fails on React Native Web,
+  // so we use a custom View-based dialog overlay instead.
+  const handleWebMockPurchase = async () => {
+    if (!selectedPackage) return;
+    setWebMockState("processing");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    setWebMockState("idle");
+    setWebMockDialogState("selecting");
+  };
+
+  // Handle app store links for web
+  const handleDownloadApp = () => {
+    // TODO: Replace with your actual app store URLs
+    const iosUrl = "https://apps.apple.com/app/your-app-id";
+    const androidUrl = "https://play.google.com/store/apps/details?id=your.app.id";
+
+    // On web, we can't detect which device the user has, so show both options
+    Alert.alert(
+      "Download the App",
+      "To subscribe, please download our app from your device's app store.",
+      [
+        { text: "App Store (iOS)", onPress: () => Linking.openURL(iosUrl) },
+        { text: "Google Play", onPress: () => Linking.openURL(androidUrl) },
+        { text: "Cancel", style: "cancel" },
+      ]
     );
-  }
+  };
 
-  // Already subscribed
+  // Already subscribed - show celebration confirmation
   if (isSubscribed) {
     return (
       <View style={styles.subscribedContainer}>
         <LinearGradient
-          colors={["#2D7A55", "#4CAF82", "#7ECBA1"]}
+          colors={["#667EEA", "#764BA2", "#f093fb"]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={styles.subscribedGradient}
         >
+          {/* Decorative floating orbs */}
           <View style={[styles.floatingOrb, styles.orb1]} />
           <View style={[styles.floatingOrb, styles.orb2]} />
           <View style={[styles.floatingOrb, styles.orb3]} />
+
           <SafeAreaView edges={["top", "bottom"]} style={styles.subscribedSafeArea}>
-            <TouchableOpacity style={styles.subscribedCloseButton} onPress={dismiss}>
+            {/* Close button */}
+            <TouchableOpacity style={styles.subscribedCloseButton} onPress={handleClose}>
               <Text style={styles.subscribedCloseText}>✕</Text>
             </TouchableOpacity>
+
             <View style={styles.subscribedContent}>
+              {/* Celebration icon with glow */}
               <View style={styles.celebrationIconContainer}>
                 <View style={styles.celebrationGlow} />
                 <Text style={styles.celebrationIcon}>🎉</Text>
               </View>
+
+              {/* PRO MEMBER badge */}
               <View style={styles.proMemberBadge}>
-                <Text style={styles.proMemberText}>PLUS MEMBER</Text>
+                <Text style={styles.proMemberText}>PRO MEMBER</Text>
               </View>
+
+              {/* Title */}
               <Text style={styles.subscribedTitle}>You're All Set!</Text>
               <Text style={styles.subscribedSubtitle}>
-                Welcome to Still Good Plus
+                Welcome to the premium experience
               </Text>
+
+              {/* Features card */}
               <View style={styles.featuresCard}>
                 <Text style={styles.featuresCardTitle}>Unlocked Features</Text>
                 {FEATURES.slice(0, 3).map((feature, index) => (
@@ -242,7 +212,9 @@ export default function PaywallScreen() {
                   </View>
                 ))}
               </View>
-              <TouchableOpacity style={styles.exploreButton} onPress={dismiss}>
+
+              {/* Start Exploring button */}
+              <TouchableOpacity style={styles.exploreButton} onPress={handleClose}>
                 <View style={styles.exploreButtonInner}>
                   <Text style={styles.exploreButtonText}>Start Exploring</Text>
                 </View>
@@ -254,24 +226,54 @@ export default function PaywallScreen() {
     );
   }
 
+  // Feature icon background colors (rotating by index)
+  const featureIconColors = [
+    "rgba(255, 215, 0, 0.25)",   // Gold
+    "rgba(76, 217, 100, 0.25)",  // Green
+    "rgba(255, 149, 0, 0.25)",   // Orange
+    "rgba(90, 200, 250, 0.25)",  // Blue
+  ];
+
+  // Loading state
+  if (loading) {
+    return (
+      <View style={styles.container}>
+        <LinearGradient
+          colors={["#667EEA", "#764BA2", "#f093fb"]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.gradientBackground}
+        >
+          {/* Decorative floating orbs */}
+          <View style={[styles.floatingOrb, styles.orb1]} />
+          <View style={[styles.floatingOrb, styles.orb2]} />
+          <View style={[styles.floatingOrb, styles.orb3]} />
+
+          <SafeAreaView edges={["top", "bottom"]} style={styles.safeArea}>
+            <View style={styles.centeredContainer}>
+              <ActivityIndicator size="large" color="#fff" />
+              <Text style={styles.loadingText}>Loading...</Text>
+            </View>
+          </SafeAreaView>
+        </LinearGradient>
+      </View>
+    );
+  }
+
   return (
     <View style={styles.container}>
       <LinearGradient
-        colors={["#2D7A55", "#4CAF82", "#7ECBA1"]}
+        colors={["#667EEA", "#764BA2", "#f093fb"]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={styles.gradientBackground}
       >
+        {/* Decorative floating orbs */}
         <View style={[styles.floatingOrb, styles.orb1]} />
         <View style={[styles.floatingOrb, styles.orb2]} />
         <View style={[styles.floatingOrb, styles.orb3]} />
 
         <SafeAreaView edges={["top", "bottom"]} style={styles.safeArea}>
-          {/* Close button */}
-          <TouchableOpacity style={styles.closeButton} onPress={dismiss}>
-            <Text style={styles.closeButtonText}>✕</Text>
-          </TouchableOpacity>
-
           <ScrollView
             style={styles.scrollView}
             contentContainerStyle={styles.scrollContent}
@@ -279,175 +281,261 @@ export default function PaywallScreen() {
           >
             {/* Header */}
             <View style={styles.header}>
+              {/* Premium badge */}
               <View style={styles.premiumBadge}>
-                <Text style={styles.premiumBadgeText}>STILL GOOD PLUS</Text>
+                <Text style={styles.premiumBadgeText}>PREMIUM</Text>
               </View>
-              <Text style={styles.title}>Still Good Plus</Text>
+              <Text style={styles.title}>Upgrade to Premium</Text>
               <Text style={styles.subtitle}>
-                Everything you need to stay on top of your money.
+                Unlock all features and get the most out of the app
               </Text>
             </View>
 
-            {/* Features List */}
+            {/* Features List - Glass Card */}
             <View style={styles.featuresCard}>
-              <Text style={styles.featuresCardTitle}>What's included</Text>
+              <Text style={styles.featuresCardTitle}>What You'll Get</Text>
               {FEATURES.map((feature, index) => (
                 <View key={index} style={styles.featureRow}>
                   <View style={[styles.featureIcon, { backgroundColor: featureIconColors[index % featureIconColors.length] }]}>
                     <Text style={styles.featureIconText}>{feature.icon}</Text>
                   </View>
-                  <View style={styles.featureTextContainer}>
+                  <View style={styles.featureText}>
                     <Text style={styles.featureTitle}>{feature.title}</Text>
-                    <Text style={styles.featureDescription}>{feature.description}</Text>
+                    <Text style={styles.featureDescription}>
+                      {feature.description}
+                    </Text>
                   </View>
                 </View>
               ))}
             </View>
 
-            {/* Pricing Cards — side by side */}
-            {packages.length > 0 ? (
-              <View style={styles.pricingRow}>
-                {/* Monthly card */}
-                {monthlyPkg && (
-                  <TouchableOpacity
-                    style={[
-                      styles.pricingCard,
-                      selectedPackage?.identifier === monthlyPkg.identifier && styles.pricingCardSelected,
-                    ]}
-                    onPress={() => setSelectedPackage(monthlyPkg)}
-                    activeOpacity={0.85}
-                  >
-                    {selectedPackage?.identifier === monthlyPkg.identifier && (
-                      <View style={styles.pricingSelectedBar} />
-                    )}
-                    <Text style={styles.pricingPeriod}>Monthly</Text>
-                    <Text style={styles.pricingPrice}>
-                      {monthlyPkg.product.priceString || "$3.99"}
-                    </Text>
-                    <Text style={styles.pricingPer}>per month</Text>
-                  </TouchableOpacity>
-                )}
-
-                {/* Annual card */}
-                {annualPkg && (
-                  <TouchableOpacity
-                    style={[
-                      styles.pricingCard,
-                      selectedPackage?.identifier === annualPkg.identifier && styles.pricingCardSelected,
-                    ]}
-                    onPress={() => setSelectedPackage(annualPkg)}
-                    activeOpacity={0.85}
-                  >
-                    {selectedPackage?.identifier === annualPkg.identifier && (
-                      <View style={styles.pricingSelectedBar} />
-                    )}
-                    {/* Save badge */}
-                    <View style={styles.saveBadge}>
-                      <Text style={styles.saveBadgeText}>Save 37%</Text>
-                    </View>
-                    <Text style={styles.pricingPeriod}>Annual</Text>
-                    <Text style={styles.pricingPrice}>
-                      {annualPkg.product.priceString || "$29.99"}
-                    </Text>
-                    <Text style={styles.pricingPer}>per year</Text>
-                  </TouchableOpacity>
-                )}
-
-                {/* Fallback: show all packages if we can't identify annual/monthly */}
-                {!annualPkg && !monthlyPkg && packages.map((pkg) => (
-                  <TouchableOpacity
-                    key={pkg.identifier}
-                    style={[
-                      styles.pricingCard,
-                      selectedPackage?.identifier === pkg.identifier && styles.pricingCardSelected,
-                    ]}
-                    onPress={() => setSelectedPackage(pkg)}
-                    activeOpacity={0.85}
-                  >
-                    {selectedPackage?.identifier === pkg.identifier && (
-                      <View style={styles.pricingSelectedBar} />
-                    )}
-                    <Text style={styles.pricingPeriod}>{pkg.product.title}</Text>
-                    <Text style={styles.pricingPrice}>{pkg.product.priceString}</Text>
-                  </TouchableOpacity>
-                ))}
+            {/* Package Selection */}
+            {packages.length > 0 && (
+              <View style={styles.packagesContainer}>
+                {packages.map((pkg) => {
+                  const isSelected = selectedPackage?.identifier === pkg.identifier;
+                  return (
+                    <TouchableOpacity
+                      key={pkg.identifier}
+                      style={[
+                        styles.packageCard,
+                        isSelected && styles.packageCardSelected,
+                      ]}
+                      onPress={() => setSelectedPackage(pkg)}
+                    >
+                      {isSelected && <View style={styles.selectedIndicator} />}
+                      <View style={styles.packageHeader}>
+                        <Text style={styles.packageTitle}>{pkg.product.title}</Text>
+                        {isSelected && (
+                          <View style={styles.checkmarkCircle}>
+                            <Text style={styles.checkmark}>✓</Text>
+                          </View>
+                        )}
+                      </View>
+                      {pkg.product.priceString ? (
+                        <Text style={styles.packagePrice}>
+                          {pkg.product.priceString}
+                        </Text>
+                      ) : null}
+                      {pkg.product.description && (
+                        <Text style={styles.packageDescription}>
+                          {pkg.product.description}
+                        </Text>
+                      )}
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
-            ) : !isWeb ? (
+            )}
+
+            {/* No packages available - only show on native */}
+            {/* This appears in standard Expo Go because react-native-purchases */}
+            {/* native module is not bundled in Expo Go. Use a dev build to test purchases. */}
+            {!isWeb && packages.length === 0 && !loading && (
               <View style={styles.noPackagesContainer}>
                 <Text style={styles.noPackagesText}>
                   Purchases are not available in standard Expo Go.
                 </Text>
                 <Text style={[styles.noPackagesText, { marginTop: 8, opacity: 0.7 }]}>
-                  Use a development build or production build to test purchases.
+                  To test purchases, use a development build or production build.
+                  {"\n"}This is expected — your onboarding and storage are working correctly.
                 </Text>
                 {__DEV__ && (
                   <TouchableOpacity
                     style={styles.devMockButton}
                     onPress={async () => {
                       await mockNativePurchase();
-                      try { await updateProfile({ is_plus: true }); } catch {}
-                      paywallDismissedThisSession = true;
-                      router.back();
+                      router.replace("/(tabs)/(home)");
                     }}
                   >
                     <Text style={styles.devMockButtonText}>Dev: Simulate Purchase</Text>
                   </TouchableOpacity>
                 )}
               </View>
-            ) : null}
+            )}
           </ScrollView>
 
           {/* Bottom Actions */}
           <View style={styles.bottomActions}>
-            <TouchableOpacity
-              style={[
-                styles.primaryButton,
-                (!selectedPackage || purchasing) && styles.buttonDisabled,
-              ]}
-              onPress={isWeb ? async () => {
-                if (!selectedPackage) return;
-                mockWebPurchase();
-                try { await updateProfile({ is_plus: true }); } catch {}
-                paywallDismissedThisSession = true;
-                showToast("Welcome to Plus 💚");
-                setTimeout(() => router.back(), 600);
-              } : handlePurchase}
-              disabled={!selectedPackage || purchasing}
-            >
-              {purchasing ? (
-                <ActivityIndicator color="#4CAF82" />
-              ) : (
-                <Text style={styles.primaryButtonText}>
-                  {selectedPackage ? "Start Plus" : "Select a plan"}
+            {/* Web: mock test-store flow that mirrors Expo Go behavior */}
+            {isWeb ? (
+              <>
+                <TouchableOpacity
+                  style={[
+                    styles.primaryButton,
+                    (!selectedPackage || webMockState === "processing") &&
+                      styles.buttonDisabled,
+                  ]}
+                  onPress={handleWebMockPurchase}
+                  disabled={!selectedPackage || webMockState === "processing"}
+                >
+                  {webMockState === "processing" ? (
+                    <ActivityIndicator color="#764BA2" />
+                  ) : (
+                    <Text style={styles.primaryButtonText}>
+                      {selectedPackage
+                        ? selectedPackage.product.priceString
+                          ? `Subscribe for ${selectedPackage.product.priceString}`
+                          : "Subscribe"
+                        : "Select a plan"}
+                    </Text>
+                  )}
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.secondaryButton}
+                  onPress={handleRestore}
+                  disabled={restoring}
+                >
+                  {restoring ? (
+                    <ActivityIndicator size="small" color="#fff" />
+                  ) : (
+                    <Text style={styles.secondaryButtonText}>
+                      Restore Purchases
+                    </Text>
+                  )}
+                </TouchableOpacity>
+                <Text style={styles.legalText}>
+                  Preview mode — purchases available in the mobile app
                 </Text>
-              )}
-            </TouchableOpacity>
+              </>
+            ) : (
+              <>
+                {/* Native: Subscribe Button */}
+                <TouchableOpacity
+                  style={[
+                    styles.primaryButton,
+                    (!selectedPackage || purchasing) && styles.buttonDisabled,
+                  ]}
+                  onPress={handlePurchase}
+                  disabled={!selectedPackage || purchasing}
+                >
+                  {purchasing ? (
+                    <ActivityIndicator color="#764BA2" />
+                  ) : (
+                    <Text style={styles.primaryButtonText}>
+                      {selectedPackage
+                        ? (selectedPackage.product.priceString
+                            ? `Subscribe for ${selectedPackage.product.priceString}`
+                            : "Subscribe")
+                        : "Select a plan"}
+                    </Text>
+                  )}
+                </TouchableOpacity>
 
-            <TouchableOpacity
-              style={styles.restoreButton}
-              onPress={handleRestore}
-              disabled={restoring}
-            >
-              {restoring ? (
-                <ActivityIndicator size="small" color="rgba(255,255,255,0.8)" />
-              ) : (
-                <Text style={styles.restoreButtonText}>Restore purchases</Text>
-              )}
-            </TouchableOpacity>
+                {/* Restore Button */}
+                <TouchableOpacity
+                  style={styles.secondaryButton}
+                  onPress={handleRestore}
+                  disabled={restoring}
+                >
+                  {restoring ? (
+                    <ActivityIndicator size="small" color="#fff" />
+                  ) : (
+                    <Text style={styles.secondaryButtonText}>Restore Purchases</Text>
+                  )}
+                </TouchableOpacity>
 
-            <Text style={styles.legalText}>
-              {isWeb
-                ? "Preview mode — purchases available in the mobile app"
-                : `Payment charged to your ${Platform.OS === "ios" ? "Apple ID" : "Google Play"} account. Renews automatically unless cancelled 24 hours before period end.`}
-            </Text>
+                {/* Legal Text - Required by App Store */}
+                <Text style={styles.legalText}>
+                  Payment will be charged to your{" "}
+                  {Platform.OS === "ios" ? "Apple ID" : "Google Play"} account.
+                  Subscription automatically renews unless canceled at least 24 hours
+                  before the end of the current period.
+                </Text>
+              </>
+            )}
           </View>
         </SafeAreaView>
       </LinearGradient>
 
-      {/* Toast banner */}
-      <Animated.View style={[styles.toast, { opacity: toastOpacity }]} pointerEvents="none">
-        <Text style={styles.toastText}>{toastMessage}</Text>
-      </Animated.View>
+      {/* Web Mock Purchase Dialog - View-based overlay (Alert.alert with multiple buttons */}
+      {/* silently fails on React Native Web - callbacks never fire) */}
+      {isWeb && webMockDialogState !== "hidden" && (
+        <View style={styles.webDialogOverlay}>
+          <View style={styles.webDialogBox}>
+            {webMockDialogState === "selecting" && (
+              <>
+                <Text style={styles.webDialogTitle}>Test Purchase</Text>
+                <Text style={styles.webDialogBody}>
+                  {`⚠️ This is a test purchase and should only be used during development. In production, use an Apple/Google API key from RevenueCat.
+
+Package ID: ${selectedPackage?.identifier}
+Title: ${selectedPackage?.product.title}
+Price: ${selectedPackage?.product.priceString || "N/A"}`}
+                </Text>
+                <View style={styles.webDialogDivider} />
+                <TouchableOpacity
+                  style={styles.webDialogButton}
+                  onPress={() => setWebMockDialogState("failed")}
+                >
+                  <Text style={[styles.webDialogButtonText, { color: "#FF3B30" }]}>
+                    Test Failed Purchase
+                  </Text>
+                </TouchableOpacity>
+                <View style={styles.webDialogDivider} />
+                <TouchableOpacity
+                  style={styles.webDialogButton}
+                  onPress={() => {
+                    setWebMockDialogState("hidden");
+                    mockWebPurchase();
+                    router.replace("/(tabs)/(home)");
+                  }}
+                >
+                  <Text style={[styles.webDialogButtonText, { color: "#007AFF" }]}>
+                    Test Valid Purchase
+                  </Text>
+                </TouchableOpacity>
+                <View style={styles.webDialogDivider} />
+                <TouchableOpacity
+                  style={styles.webDialogButton}
+                  onPress={() => setWebMockDialogState("hidden")}
+                >
+                  <Text style={[styles.webDialogButtonText, { color: "#007AFF" }]}>
+                    Cancel
+                  </Text>
+                </TouchableOpacity>
+              </>
+            )}
+            {webMockDialogState === "failed" && (
+              <>
+                <Text style={styles.webDialogTitle}>Purchase Failed</Text>
+                <Text style={styles.webDialogBody}>
+                  Test purchase failure: no real transaction occurred
+                </Text>
+                <View style={styles.webDialogDivider} />
+                <TouchableOpacity
+                  style={styles.webDialogButton}
+                  onPress={() => setWebMockDialogState("hidden")}
+                >
+                  <Text style={[styles.webDialogButtonText, { color: "#007AFF" }]}>
+                    OK
+                  </Text>
+                </TouchableOpacity>
+              </>
+            )}
+          </View>
+        </View>
+      )}
     </View>
   );
 }
@@ -455,8 +543,8 @@ export default function PaywallScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    width: SCREEN_WIDTH,
-    height: SCREEN_HEIGHT,
+    width: Dimensions.get("window").width,
+    height: Dimensions.get("window").height,
   },
   gradientBackground: {
     ...StyleSheet.absoluteFillObject,
@@ -478,31 +566,13 @@ const styles = StyleSheet.create({
     color: "rgba(255, 255, 255, 0.85)",
     marginTop: 16,
   },
-  closeButton: {
-    position: "absolute",
-    top: 16,
-    right: 20,
-    zIndex: 10,
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: "rgba(255, 255, 255, 0.2)",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  closeButtonText: {
-    fontSize: 16,
-    color: "#fff",
-    fontWeight: "600",
-  },
   scrollView: {
     flex: 1,
     width: "100%",
   },
   scrollContent: {
     padding: 24,
-    paddingTop: 64,
-    paddingBottom: 16,
+    paddingTop: 60,
   },
   header: {
     alignItems: "center",
@@ -512,7 +582,7 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255, 255, 255, 0.25)",
     paddingHorizontal: 16,
     paddingVertical: 6,
-    borderRadius: 99,
+    borderRadius: 20,
     marginBottom: 12,
   },
   premiumBadgeText: {
@@ -541,7 +611,7 @@ const styles = StyleSheet.create({
     width: "100%",
   },
   featuresCardTitle: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: "600",
     color: "rgba(255, 255, 255, 0.7)",
     textTransform: "uppercase",
@@ -552,12 +622,12 @@ const styles = StyleSheet.create({
   featureRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 14,
+    gap: 16,
     marginBottom: 12,
   },
   featureIcon: {
-    width: 44,
-    height: 44,
+    width: 48,
+    height: 48,
     borderRadius: 12,
     justifyContent: "center",
     alignItems: "center",
@@ -565,45 +635,38 @@ const styles = StyleSheet.create({
   featureIconText: {
     fontSize: 20,
   },
-  featureTextContainer: {
+  featureText: {
     flex: 1,
   },
   featureTitle: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: "600",
     color: "#fff",
   },
   featureDescription: {
-    fontSize: 13,
+    fontSize: 14,
     color: "rgba(255, 255, 255, 0.75)",
     marginTop: 2,
-    lineHeight: 18,
   },
-
-  // Pricing cards — side by side
-  pricingRow: {
-    flexDirection: "row",
+  packagesContainer: {
     gap: 12,
-    marginBottom: 8,
+    width: "100%",
   },
-  pricingCard: {
-    flex: 1,
+  packageCard: {
     borderRadius: 16,
     padding: 16,
-    borderWidth: 1.5,
-    borderColor: "rgba(255, 255, 255, 0.25)",
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.2)",
     backgroundColor: "rgba(255, 255, 255, 0.1)",
     overflow: "hidden",
-    alignItems: "center",
-    minHeight: 110,
-    justifyContent: "center",
+    width: "100%",
   },
-  pricingCardSelected: {
+  packageCardSelected: {
     borderColor: "#fff",
     borderWidth: 2,
-    backgroundColor: "rgba(255, 255, 255, 0.22)",
+    backgroundColor: "rgba(255, 255, 255, 0.2)",
   },
-  pricingSelectedBar: {
+  selectedIndicator: {
     position: "absolute",
     top: 0,
     left: 0,
@@ -611,44 +674,46 @@ const styles = StyleSheet.create({
     height: 3,
     backgroundColor: "#fff",
   },
-  saveBadge: {
-    backgroundColor: "#D1FAE5",
-    borderRadius: 99,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    marginBottom: 8,
+  packageHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
   },
-  saveBadgeText: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: "#065F46",
-  },
-  pricingPeriod: {
-    fontSize: 14,
+  packageTitle: {
+    fontSize: 18,
     fontWeight: "600",
-    color: "rgba(255,255,255,0.85)",
-    marginBottom: 4,
-    textAlign: "center",
+    color: "#fff",
   },
-  pricingPrice: {
-    fontSize: 22,
+  checkmarkCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: "rgba(255, 255, 255, 0.3)",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  checkmark: {
+    fontSize: 14,
+    color: "#fff",
+    fontWeight: "bold",
+  },
+  packagePrice: {
+    fontSize: 24,
     fontWeight: "bold",
     color: "#fff",
-    textAlign: "center",
+    marginTop: 8,
   },
-  pricingPer: {
-    fontSize: 12,
-    color: "rgba(255,255,255,0.65)",
-    marginTop: 2,
-    textAlign: "center",
+  packageDescription: {
+    fontSize: 14,
+    color: "rgba(255, 255, 255, 0.75)",
+    marginTop: 4,
   },
-
   noPackagesContainer: {
     padding: 24,
     alignItems: "center",
   },
   noPackagesText: {
-    fontSize: 15,
+    fontSize: 16,
     color: "rgba(255, 255, 255, 0.85)",
     textAlign: "center",
   },
@@ -670,13 +735,13 @@ const styles = StyleSheet.create({
   bottomActions: {
     padding: 24,
     paddingBottom: 32,
-    gap: 10,
+    gap: 12,
     width: "100%",
   },
   primaryButton: {
     backgroundColor: "#fff",
-    paddingVertical: 17,
-    borderRadius: 12,
+    paddingVertical: 16,
+    borderRadius: 16,
     alignItems: "center",
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 4 },
@@ -685,58 +750,81 @@ const styles = StyleSheet.create({
     elevation: 8,
   },
   primaryButtonText: {
-    color: "#2D7A55",
-    fontSize: 17,
+    color: "#764BA2",
+    fontSize: 18,
     fontWeight: "bold",
   },
   buttonDisabled: {
     opacity: 0.6,
   },
-  restoreButton: {
-    paddingVertical: 10,
+  secondaryButton: {
+    paddingVertical: 12,
     alignItems: "center",
   },
-  restoreButtonText: {
-    fontSize: 15,
-    color: "rgba(255, 255, 255, 0.85)",
-    textDecorationLine: "underline",
+  secondaryButtonText: {
+    fontSize: 16,
+    color: "rgba(255, 255, 255, 0.9)",
   },
   legalText: {
     fontSize: 11,
-    color: "rgba(255, 255, 255, 0.55)",
+    color: "rgba(255, 255, 255, 0.6)",
     textAlign: "center",
     lineHeight: 16,
   },
 
-  // Toast banner
-  toast: {
+  // Web mock purchase dialog (View-based, since Alert.alert with multiple buttons fails on web)
+  webDialogOverlay: {
     position: "absolute",
-    top: 60,
-    left: 24,
-    right: 24,
-    backgroundColor: "#065F46",
-    borderRadius: 12,
-    paddingVertical: 14,
-    paddingHorizontal: 20,
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: "rgba(0,0,0,0.4)",
+    justifyContent: "center",
     alignItems: "center",
-    zIndex: 200,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    elevation: 10,
+    zIndex: 100,
   },
-  toastText: {
-    fontSize: 15,
+  webDialogBox: {
+    backgroundColor: "#f2f2f7",
+    borderRadius: 14,
+    width: "85%",
+    maxWidth: 400,
+    overflow: "hidden",
+  },
+  webDialogTitle: {
+    fontSize: 17,
     fontWeight: "600",
-    color: "#fff",
+    color: "#000",
+    textAlign: "center",
+    paddingHorizontal: 16,
+    paddingTop: 20,
+    paddingBottom: 4,
+  },
+  webDialogBody: {
+    fontSize: 13,
+    color: "#000",
+    textAlign: "center",
+    paddingHorizontal: 16,
+    paddingBottom: 20,
+    lineHeight: 18,
+  },
+  webDialogDivider: {
+    height: 1,
+    backgroundColor: "rgba(0,0,0,0.15)",
+  },
+  webDialogButton: {
+    paddingVertical: 14,
+    alignItems: "center",
+  },
+  webDialogButtonText: {
+    fontSize: 17,
   },
 
   // Subscribed celebration styles
   subscribedContainer: {
     flex: 1,
-    width: SCREEN_WIDTH,
-    height: SCREEN_HEIGHT,
+    width: Dimensions.get("window").width,
+    height: Dimensions.get("window").height,
   },
   subscribedGradient: {
     ...StyleSheet.absoluteFillObject,
@@ -812,7 +900,7 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255, 255, 255, 0.25)",
     paddingHorizontal: 16,
     paddingVertical: 6,
-    borderRadius: 99,
+    borderRadius: 20,
     marginBottom: 16,
   },
   proMemberText: {
@@ -833,6 +921,22 @@ const styles = StyleSheet.create({
     color: "rgba(255, 255, 255, 0.85)",
     textAlign: "center",
     marginBottom: 32,
+  },
+  featuresCard: {
+    backgroundColor: "rgba(255, 255, 255, 0.15)",
+    borderRadius: 20,
+    padding: 20,
+    width: "100%",
+    marginBottom: 32,
+  },
+  featuresCardTitle: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: "rgba(255, 255, 255, 0.7)",
+    textTransform: "uppercase",
+    letterSpacing: 1,
+    marginBottom: 16,
+    textAlign: "center",
   },
   featureCheckRow: {
     flexDirection: "row",
