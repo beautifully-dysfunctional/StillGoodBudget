@@ -49,7 +49,8 @@
     },
     "extra": {
       "router": {},
-      "backendUrl": "https://7mhvsf2a4kh8244xrnexs7fptvps4h5u.app.specular.dev",
+      "supabaseUrl": "https://bdciuaimbihggynwriqe.supabase.co",
+      "supabaseAnonKey": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJkY2l1YWltYmloZ2d5bndyaXFlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg1NTI0MjEsImV4cCI6MjA5NDEyODQyMX0.1W-8N0SAk_0ItGwmHZkoc6pOjugyZ9HtlRhjiIQknRg",
       "revenueCatTestApiKeyIos": "test_bLwhXMvrfVLiguzjNBWoUkcSfso",
       "revenueCatTestApiKeyAndroid": "test_bLwhXMvrfVLiguzjNBWoUkcSfso",
       "revenueCatEntitlementId": "pro",

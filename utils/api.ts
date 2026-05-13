@@ -1,7 +1,4 @@
-import Constants from "expo-constants";
-import { Platform } from "react-native";
-import * as SecureStore from "expo-secure-store";
-import { BEARER_TOKEN_KEY } from "@/lib/auth";
+import { supabase } from '@/lib/supabase';
 import type {
   UserProfile,
   IncomeSource,
@@ -13,248 +10,420 @@ import type {
   HomeData,
   BillSuggestion,
   PlaidStatus,
-} from "@/types";
+} from '@/types';
 
-export const BACKEND_URL = Constants.expoConfig?.extra?.backendUrl || "";
+async function getUserId(): Promise<string> {
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) throw new Error('Not authenticated');
+  return user.id;
+}
 
-export const isBackendConfigured = (): boolean => {
-  return !!BACKEND_URL && BACKEND_URL.length > 0;
-};
+// ─── Profile ─────────────────────────────────────────────────────────────────
 
-export const getBearerToken = async (): Promise<string | null> => {
+export async function getProfile(): Promise<UserProfile> {
+  const userId = await getUserId();
+  console.log('[API] getProfile for user:', userId);
+  const { data, error } = await supabase
+    .from('users')
+    .select('*')
+    .eq('id', userId)
+    .single();
+  if (error) throw new Error(error.message);
+  return data as UserProfile;
+}
+
+export async function updateProfile(updates: Partial<UserProfile>): Promise<UserProfile> {
+  const userId = await getUserId();
+  console.log('[API] updateProfile:', updates);
+  const { data, error } = await supabase
+    .from('users')
+    .update(updates)
+    .eq('id', userId)
+    .select()
+    .single();
+  if (error) throw new Error(error.message);
+  return data as UserProfile;
+}
+
+// ─── Income Sources ───────────────────────────────────────────────────────────
+
+export async function listIncomeSources(): Promise<IncomeSource[]> {
+  const userId = await getUserId();
+  console.log('[API] listIncomeSources');
+  const { data, error } = await supabase
+    .from('income_sources')
+    .select('*')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: true });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as IncomeSource[];
+}
+
+export async function createIncomeSource(input: Partial<IncomeSource>): Promise<IncomeSource> {
+  const userId = await getUserId();
+  console.log('[API] createIncomeSource:', input);
+  const { data, error } = await supabase
+    .from('income_sources')
+    .insert({ ...input, user_id: userId })
+    .select()
+    .single();
+  if (error) throw new Error(error.message);
+  return data as IncomeSource;
+}
+
+export async function updateIncomeSource(id: string, updates: Partial<IncomeSource>): Promise<IncomeSource> {
+  const userId = await getUserId();
+  console.log('[API] updateIncomeSource:', id, updates);
+  const { data, error } = await supabase
+    .from('income_sources')
+    .update(updates)
+    .eq('id', id)
+    .eq('user_id', userId)
+    .select()
+    .single();
+  if (error) throw new Error(error.message);
+  return data as IncomeSource;
+}
+
+export async function deleteIncomeSource(id: string): Promise<void> {
+  const userId = await getUserId();
+  console.log('[API] deleteIncomeSource:', id);
+  const { error } = await supabase
+    .from('income_sources')
+    .delete()
+    .eq('id', id)
+    .eq('user_id', userId);
+  if (error) throw new Error(error.message);
+}
+
+// ─── Budget ───────────────────────────────────────────────────────────────────
+
+export async function getBudget(): Promise<Budget> {
+  const userId = await getUserId();
+  console.log('[API] getBudget');
+  const { data, error } = await supabase
+    .from('budgets')
+    .select('*')
+    .eq('user_id', userId)
+    .single();
+  if (error) {
+    // Return defaults if no budget row yet
+    return { id: '', user_id: userId, food_budget: 150, gas_budget: 80, spending_buffer: 50, savings_goal: 0 };
+  }
+  return data as Budget;
+}
+
+export async function updateBudget(updates: Partial<Budget>): Promise<Budget> {
+  const userId = await getUserId();
+  console.log('[API] updateBudget:', updates);
+  const { data, error } = await supabase
+    .from('budgets')
+    .upsert({ ...updates, user_id: userId }, { onConflict: 'user_id' })
+    .select()
+    .single();
+  if (error) throw new Error(error.message);
+  return data as Budget;
+}
+
+// ─── Bills ────────────────────────────────────────────────────────────────────
+
+export async function listBills(): Promise<Bill[]> {
+  const userId = await getUserId();
+  console.log('[API] listBills');
+  const { data, error } = await supabase
+    .from('bills')
+    .select('*')
+    .eq('user_id', userId)
+    .order('due_day', { ascending: true });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as Bill[];
+}
+
+export async function createBill(input: Partial<Bill>): Promise<Bill> {
+  const userId = await getUserId();
+  console.log('[API] createBill:', input);
+  const { data, error } = await supabase
+    .from('bills')
+    .insert({ ...input, user_id: userId })
+    .select()
+    .single();
+  if (error) throw new Error(error.message);
+  return data as Bill;
+}
+
+export async function updateBill(id: string, updates: Partial<Bill>): Promise<Bill> {
+  const userId = await getUserId();
+  console.log('[API] updateBill:', id, updates);
+  const { data, error } = await supabase
+    .from('bills')
+    .update(updates)
+    .eq('id', id)
+    .eq('user_id', userId)
+    .select()
+    .single();
+  if (error) throw new Error(error.message);
+  return data as Bill;
+}
+
+export async function deleteBill(id: string): Promise<void> {
+  const userId = await getUserId();
+  console.log('[API] deleteBill:', id);
+  const { error } = await supabase
+    .from('bills')
+    .delete()
+    .eq('id', id)
+    .eq('user_id', userId);
+  if (error) throw new Error(error.message);
+}
+
+// ─── Paycheck Cycles ──────────────────────────────────────────────────────────
+
+export async function getCurrentCycle(): Promise<PaycheckCycle> {
+  const userId = await getUserId();
+  console.log('[API] getCurrentCycle');
+  const { data, error } = await supabase
+    .from('paycheck_cycles')
+    .select('*')
+    .eq('user_id', userId)
+    .eq('is_complete', false)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .single();
+  if (error) throw new Error(error.message);
+  return data as PaycheckCycle;
+}
+
+export async function createPaycheckCycle(input: Partial<PaycheckCycle>): Promise<PaycheckCycle> {
+  const userId = await getUserId();
+  console.log('[API] createPaycheckCycle:', input);
+  const { data, error } = await supabase
+    .from('paycheck_cycles')
+    .insert({ ...input, user_id: userId })
+    .select()
+    .single();
+  if (error) throw new Error(error.message);
+  return data as PaycheckCycle;
+}
+
+export async function updatePaycheckCycle(id: string, updates: Partial<PaycheckCycle>): Promise<PaycheckCycle> {
+  const userId = await getUserId();
+  console.log('[API] updatePaycheckCycle:', id, updates);
+  const { data, error } = await supabase
+    .from('paycheck_cycles')
+    .update(updates)
+    .eq('id', id)
+    .eq('user_id', userId)
+    .select()
+    .single();
+  if (error) throw new Error(error.message);
+  return data as PaycheckCycle;
+}
+
+export async function recalculateCycle(cycleId: string): Promise<PaycheckCycle> {
+  const userId = await getUserId();
+  console.log('[API] recalculateCycle:', cycleId);
+
+  // Fetch cycle, budget, unpaid bills, and expenses in parallel
+  const [cycleRes, budgetRes, billsRes, expensesRes] = await Promise.all([
+    supabase.from('paycheck_cycles').select('*').eq('id', cycleId).eq('user_id', userId).single(),
+    supabase.from('budgets').select('*').eq('user_id', userId).single(),
+    supabase.from('bills').select('*').eq('user_id', userId).eq('is_paid', false),
+    supabase.from('manual_expenses').select('*').eq('paycheck_cycle_id', cycleId).eq('user_id', userId),
+  ]);
+
+  if (cycleRes.error) throw new Error(cycleRes.error.message);
+  const cycle = cycleRes.data as PaycheckCycle;
+  const budget = budgetRes.data as Budget | null;
+  const unpaidBills = (billsRes.data ?? []) as Bill[];
+  const expenses = (expensesRes.data ?? []) as ManualExpense[];
+
+  const totalBills = unpaidBills.reduce((sum, b) => sum + Number(b.amount), 0);
+  const totalExpenses = expenses.reduce((sum, e) => sum + Number(e.amount), 0);
+  const food = budget ? Number(budget.food_budget) : 0;
+  const gas = budget ? Number(budget.gas_budget) : 0;
+  const buf = budget ? Number(budget.spending_buffer) : 0;
+  const sav = budget ? Number(budget.savings_goal) : 0;
+  const pocket = Number(cycle.pocket_amount);
+
+  const newSafe = Math.max(0, Number(cycle.income_amount) - totalBills - food - gas - buf - sav - totalExpenses - pocket);
+  console.log('[API] recalculateCycle newSafe:', newSafe);
+
+  const { data, error } = await supabase
+    .from('paycheck_cycles')
+    .update({ safe_to_spend_current: newSafe })
+    .eq('id', cycleId)
+    .eq('user_id', userId)
+    .select()
+    .single();
+  if (error) throw new Error(error.message);
+  return data as PaycheckCycle;
+}
+
+// ─── Expenses ─────────────────────────────────────────────────────────────────
+
+export async function listExpenses(cycleId?: string): Promise<ManualExpense[]> {
+  const userId = await getUserId();
+  console.log('[API] listExpenses cycleId:', cycleId);
+  let query = supabase
+    .from('manual_expenses')
+    .select('*')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
+  if (cycleId) query = query.eq('paycheck_cycle_id', cycleId);
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return (data ?? []) as ManualExpense[];
+}
+
+export async function createExpense(input: Partial<ManualExpense>): Promise<ManualExpense> {
+  const userId = await getUserId();
+  console.log('[API] createExpense:', input);
+  const { data, error } = await supabase
+    .from('manual_expenses')
+    .insert({ ...input, user_id: userId })
+    .select()
+    .single();
+  if (error) throw new Error(error.message);
+  return data as ManualExpense;
+}
+
+export async function deleteExpense(id: string): Promise<void> {
+  const userId = await getUserId();
+  console.log('[API] deleteExpense:', id);
+  const { error } = await supabase
+    .from('manual_expenses')
+    .delete()
+    .eq('id', id)
+    .eq('user_id', userId);
+  if (error) throw new Error(error.message);
+}
+
+// ─── Savings ──────────────────────────────────────────────────────────────────
+
+export async function listSavings(): Promise<SavingsHistory[]> {
+  const userId = await getUserId();
+  console.log('[API] listSavings');
+  const { data, error } = await supabase
+    .from('savings_history')
+    .select('*')
+    .eq('user_id', userId)
+    .order('date', { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as SavingsHistory[];
+}
+
+export async function createSavingsEntry(input: Partial<SavingsHistory>): Promise<SavingsHistory> {
+  const userId = await getUserId();
+  console.log('[API] createSavingsEntry:', input);
+  const { data, error } = await supabase
+    .from('savings_history')
+    .insert({ ...input, user_id: userId })
+    .select()
+    .single();
+  if (error) throw new Error(error.message);
+  return data as SavingsHistory;
+}
+
+// ─── Home Data (aggregated) ───────────────────────────────────────────────────
+
+export async function getHomeData(): Promise<HomeData> {
+  const userId = await getUserId();
+  console.log('[API] getHomeData for user:', userId);
+
+  const [profileRes, cycleRes, billsRes] = await Promise.all([
+    supabase.from('users').select('*').eq('id', userId).single(),
+    supabase.from('paycheck_cycles').select('*').eq('user_id', userId).eq('is_complete', false).order('created_at', { ascending: false }).limit(1),
+    supabase.from('bills').select('*').eq('user_id', userId).order('due_day', { ascending: true }),
+  ]);
+
+  if (profileRes.error) throw new Error(profileRes.error.message);
+
+  const profile = profileRes.data as UserProfile;
+  const cycle = (cycleRes.data?.[0] ?? null) as PaycheckCycle | null;
+  const bills = (billsRes.data ?? []) as Bill[];
+
+  // Fetch expenses for current cycle
+  let expenses: ManualExpense[] = [];
+  if (cycle) {
+    const { data: expData } = await supabase
+      .from('manual_expenses')
+      .select('*')
+      .eq('user_id', userId)
+      .eq('paycheck_cycle_id', cycle.id)
+      .order('created_at', { ascending: false });
+    expenses = (expData ?? []) as ManualExpense[];
+  }
+
+  // Upcoming bills: unpaid bills whose due_day is within the next 7 days
+  const today = new Date();
+  const upcoming = bills.filter((b) => {
+    if (b.is_paid) return false;
+    const dueThisMonth = new Date(today.getFullYear(), today.getMonth(), b.due_day);
+    const daysUntil = Math.ceil((dueThisMonth.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+    return daysUntil >= 0 && daysUntil <= 7;
+  });
+
+  console.log('[API] getHomeData — cycle:', cycle?.id ?? 'none', 'bills:', bills.length, 'expenses:', expenses.length);
+  return { profile, current_cycle: cycle, bills, upcoming_bills: upcoming, expenses };
+}
+
+// ─── Cycle Reset (simplified) ─────────────────────────────────────────────────
+
+export async function checkCycleReset(): Promise<{ reset: boolean; new_cycle?: PaycheckCycle }> {
+  // Simplified: full cycle reset logic runs in onboarding step 6
+  return { reset: false };
+}
+
+// ─── Push Token ───────────────────────────────────────────────────────────────
+
+export async function registerPushToken(token: string): Promise<{ success: boolean }> {
+  console.log('[API] registerPushToken');
   try {
-    if (Platform.OS === "web") {
-      return localStorage.getItem(BEARER_TOKEN_KEY);
-    } else {
-      return await SecureStore.getItemAsync(BEARER_TOKEN_KEY);
-    }
-  } catch (error) {
-    console.error("[API] Error retrieving bearer token:", error);
-    return null;
+    const userId = await getUserId();
+    await supabase.from('users').update({ expo_push_token: token }).eq('id', userId);
+    return { success: true };
+  } catch {
+    return { success: false };
   }
-};
+}
 
-export const apiCall = async <T = unknown>(
-  endpoint: string,
-  options?: RequestInit
-): Promise<T> => {
-  if (!isBackendConfigured()) {
-    throw new Error("Backend URL not configured. Please rebuild the app.");
-  }
+// ─── Plaid stubs (Plus feature — not yet implemented with Supabase) ───────────
 
-  const url = `${BACKEND_URL}${endpoint}`;
+export async function getPlaidLinkToken(): Promise<{ link_token: string }> {
+  throw new Error('Plaid not configured');
+}
 
-  const fetchOptions: RequestInit = {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...options?.headers,
-    },
-  };
+export async function exchangePlaidToken(_data: { public_token: string; institution_name: string }): Promise<{ success: boolean; institution_name: string }> {
+  throw new Error('Plaid not configured');
+}
 
-  const token = await getBearerToken();
-  if (token) {
-    fetchOptions.headers = {
-      ...fetchOptions.headers,
-      Authorization: `Bearer ${token}`,
-    };
-  }
+export async function triggerPlaidSync(): Promise<{ synced: number; processed: number }> {
+  throw new Error('Plaid not configured');
+}
 
-  console.log(`[API] ${options?.method || 'GET'} ${endpoint}`);
-  const response = await fetch(url, fetchOptions);
+export async function getPlaidStatus(): Promise<PlaidStatus> {
+  return { connected: false, institution_name: null, last_synced: null };
+}
 
-  if (!response.ok) {
-    const text = await response.text();
-    console.error(`[API] Error ${response.status} for ${endpoint}:`, text);
-    throw new Error(`API error: ${response.status} - ${text}`);
-  }
+export async function disconnectPlaid(): Promise<{ success: boolean }> {
+  return { success: false };
+}
 
-  return response.json();
-};
+export async function getBillSuggestions(): Promise<BillSuggestion[]> {
+  return [];
+}
 
-export const apiGet = async <T = unknown>(endpoint: string): Promise<T> => {
-  return apiCall<T>(endpoint, { method: "GET" });
-};
+export async function confirmBillSuggestion(_id: string): Promise<{ success: boolean; bill: Bill }> {
+  throw new Error('Not implemented');
+}
 
-export const apiPost = async <T = unknown>(endpoint: string, data: unknown): Promise<T> => {
-  return apiCall<T>(endpoint, {
-    method: "POST",
-    body: JSON.stringify(data),
-  });
-};
+export async function dismissBillSuggestion(_id: string): Promise<{ success: boolean }> {
+  return { success: true };
+}
 
-export const apiPut = async <T = unknown>(endpoint: string, data: unknown): Promise<T> => {
-  return apiCall<T>(endpoint, {
-    method: "PUT",
-    body: JSON.stringify(data),
-  });
-};
-
-export const apiPatch = async <T = unknown>(endpoint: string, data: unknown): Promise<T> => {
-  return apiCall<T>(endpoint, {
-    method: "PATCH",
-    body: JSON.stringify(data),
-  });
-};
-
-export const apiDelete = async <T = unknown>(endpoint: string, data: unknown = {}): Promise<T> => {
-  return apiCall<T>(endpoint, {
-    method: "DELETE",
-    body: JSON.stringify(data),
-  });
-};
-
-export const authenticatedApiCall = async <T = unknown>(
-  endpoint: string,
-  options?: RequestInit
-): Promise<T> => {
-  const token = await getBearerToken();
-
-  if (!token) {
-    throw new Error("Authentication token not found. Please sign in.");
-  }
-
-  return apiCall<T>(endpoint, {
-    ...options,
-    headers: {
-      ...options?.headers,
-      Authorization: `Bearer ${token}`,
-    },
-  });
-};
-
-export const authenticatedGet = async <T = unknown>(endpoint: string): Promise<T> => {
-  return authenticatedApiCall<T>(endpoint, { method: "GET" });
-};
-
-export const authenticatedPost = async <T = unknown>(endpoint: string, data: unknown): Promise<T> => {
-  return authenticatedApiCall<T>(endpoint, {
-    method: "POST",
-    body: JSON.stringify(data),
-  });
-};
-
-export const authenticatedPut = async <T = unknown>(endpoint: string, data: unknown): Promise<T> => {
-  return authenticatedApiCall<T>(endpoint, {
-    method: "PUT",
-    body: JSON.stringify(data),
-  });
-};
-
-export const authenticatedPatch = async <T = unknown>(endpoint: string, data: unknown): Promise<T> => {
-  return authenticatedApiCall<T>(endpoint, {
-    method: "PATCH",
-    body: JSON.stringify(data),
-  });
-};
-
-export const authenticatedDelete = async <T = unknown>(endpoint: string, data: unknown = {}): Promise<T> => {
-  return authenticatedApiCall<T>(endpoint, {
-    method: "DELETE",
-    body: JSON.stringify(data),
-  });
-};
-
-// ─── Typed API helpers ───────────────────────────────────────────────────────
-
-export const getProfile = (): Promise<UserProfile> =>
-  apiGet<UserProfile>("/api/profile");
-
-export const updateProfile = (data: Partial<UserProfile>): Promise<UserProfile> =>
-  apiPut<UserProfile>("/api/profile", data);
-
-export const getHomeData = (): Promise<HomeData> =>
-  apiGet<HomeData>("/api/home");
-
-export const listIncomeSources = (): Promise<IncomeSource[]> =>
-  apiGet<IncomeSource[]>("/api/income-sources");
-
-export const createIncomeSource = (data: Partial<IncomeSource>): Promise<IncomeSource> =>
-  apiPost<IncomeSource>("/api/income-sources", data);
-
-export const updateIncomeSource = (id: string, data: Partial<IncomeSource>): Promise<IncomeSource> =>
-  apiPut<IncomeSource>(`/api/income-sources/${id}`, data);
-
-export const deleteIncomeSource = (id: string): Promise<void> =>
-  apiDelete<void>(`/api/income-sources/${id}`);
-
-export const getBudget = (): Promise<Budget> =>
-  apiGet<Budget>("/api/budget");
-
-export const updateBudget = (data: Partial<Budget>): Promise<Budget> =>
-  apiPut<Budget>("/api/budget", data);
-
-export const listBills = (): Promise<Bill[]> =>
-  apiGet<Bill[]>("/api/bills");
-
-export const createBill = (data: Partial<Bill>): Promise<Bill> =>
-  apiPost<Bill>("/api/bills", data);
-
-export const updateBill = (id: string, data: Partial<Bill>): Promise<Bill> =>
-  apiPut<Bill>(`/api/bills/${id}`, data);
-
-export const deleteBill = (id: string): Promise<void> =>
-  apiDelete<void>(`/api/bills/${id}`);
-
-export const getCurrentCycle = (): Promise<PaycheckCycle> =>
-  apiGet<PaycheckCycle>("/api/paycheck-cycles/current");
-
-export const createPaycheckCycle = (data: Partial<PaycheckCycle>): Promise<PaycheckCycle> =>
-  apiPost<PaycheckCycle>("/api/paycheck-cycles", data);
-
-export const updatePaycheckCycle = (id: string, data: Partial<PaycheckCycle>): Promise<PaycheckCycle> =>
-  apiPut<PaycheckCycle>(`/api/paycheck-cycles/${id}`, data);
-
-export const recalculateCycle = (id: string): Promise<PaycheckCycle> =>
-  apiPost<PaycheckCycle>(`/api/paycheck-cycles/${id}/recalculate`, {});
-
-export const listExpenses = (cycleId?: string): Promise<ManualExpense[]> => {
-  const query = cycleId ? `?cycle_id=${cycleId}` : "";
-  return apiGet<ManualExpense[]>(`/api/expenses${query}`);
-};
-
-export const createExpense = (data: Partial<ManualExpense>): Promise<ManualExpense> =>
-  apiPost<ManualExpense>("/api/expenses", data);
-
-export const deleteExpense = (id: string): Promise<void> =>
-  apiDelete<void>(`/api/expenses/${id}`);
-
-export const listSavings = (): Promise<SavingsHistory[]> =>
-  apiGet<SavingsHistory[]>("/api/savings");
-
-export const createSavingsEntry = (data: Partial<SavingsHistory>): Promise<SavingsHistory> =>
-  apiPost<SavingsHistory>("/api/savings", data);
-
-// Trigger cycle reset check (call on every app launch)
-export const checkCycleReset = (): Promise<{ reset: boolean; new_cycle?: PaycheckCycle; next_pay_date?: string }> =>
-  apiPost('/api/cycle-reset', {});
-
-// Register/refresh push token
-export const registerPushToken = (token: string): Promise<{ success: boolean }> =>
-  apiPost('/api/register-push-token', { token });
-
-// ─── Plaid ────────────────────────────────────────────────────────────────────
-
-export const getPlaidLinkToken = (): Promise<{ link_token: string }> =>
-  apiPost('/api/plaid/link-token', {});
-
-export const exchangePlaidToken = (data: { public_token: string; institution_name: string }): Promise<{ success: boolean; institution_name: string }> =>
-  apiPost('/api/plaid/exchange-token', data);
-
-export const triggerPlaidSync = (): Promise<{ synced: number; processed: number }> =>
-  apiPost('/api/plaid/sync', {});
-
-export const getPlaidStatus = (): Promise<PlaidStatus> =>
-  apiGet<PlaidStatus>('/api/plaid/status');
-
-export const disconnectPlaid = (): Promise<{ success: boolean }> =>
-  apiPost('/api/plaid/disconnect', {});
-
-export const getBillSuggestions = (): Promise<BillSuggestion[]> =>
-  apiGet<BillSuggestion[]>('/api/bill-suggestions');
-
-export const confirmBillSuggestion = (id: string): Promise<{ success: boolean; bill: Bill }> =>
-  apiPost(`/api/bill-suggestions/${id}/confirm`, {});
-
-export const dismissBillSuggestion = (id: string): Promise<{ success: boolean }> =>
-  apiPost(`/api/bill-suggestions/${id}/dismiss`, {});
+// ─── Legacy exports (kept for compatibility) ──────────────────────────────────
+export const BACKEND_URL = '';
+export const isBackendConfigured = () => false;
+export const apiGet = async <T>(_endpoint: string): Promise<T> => { throw new Error('Use Supabase directly'); };
+export const apiPost = async <T>(_endpoint: string, _data: unknown): Promise<T> => { throw new Error('Use Supabase directly'); };
+export const apiPut = async <T>(_endpoint: string, _data: unknown): Promise<T> => { throw new Error('Use Supabase directly'); };
