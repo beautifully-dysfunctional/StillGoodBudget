@@ -15,6 +15,10 @@ import { ListSkeleton } from '@/components/SkeletonLoader';
 import { listSavings, getProfile, getBudget } from '@/utils/api';
 import type { SavingsHistory, UserProfile, Budget } from '@/types';
 
+function formatMoney(amount: number): string {
+  return '$' + Math.max(0, amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
 function AnimatedListItem({ index, children }: { index: number; children: React.ReactNode }) {
   const opacity = useRef(new Animated.Value(0)).current;
   const translateY = useRef(new Animated.Value(12)).current;
@@ -59,7 +63,7 @@ export default function SavingsScreen() {
       setBudget(bud);
     } catch (err) {
       console.error('[Savings] Failed to load savings:', err);
-      setError('Couldn\'t load your savings. Pull down to try again.');
+      setError('Couldn\'t load your info. Pull down to try again.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -105,10 +109,24 @@ export default function SavingsScreen() {
     );
   }
 
+  if (error) {
+    return (
+      <View style={[styles.container, { paddingTop: insets.top + 20 }]}>
+        <Text style={styles.heading}>Your savings</Text>
+        <View style={styles.errorCard}>
+          <Text style={styles.errorCardText}>{error}</Text>
+          <AnimatedPressable style={styles.retryBtn} onPress={() => loadData()}>
+            <Text style={styles.retryBtnText}>Try again</Text>
+          </AnimatedPressable>
+        </View>
+      </View>
+    );
+  }
+
   const totalSaved = savings.reduce((sum, s) => sum + Number(s.amount_saved), 0);
-  const totalDisplay = totalSaved.toFixed(2);
+  const totalFormatted = formatMoney(totalSaved);
   const currentGoal = budget ? Number(budget.savings_goal) : 0;
-  const currentGoalDisplay = currentGoal.toFixed(2);
+  const currentGoalFormatted = formatMoney(currentGoal);
 
   return (
     <ScrollView
@@ -128,14 +146,14 @@ export default function SavingsScreen() {
       {/* Total saved card */}
       <View style={styles.totalCard}>
         <Text style={styles.totalLabel}>Total saved</Text>
-        <Text style={styles.totalAmount}>${totalDisplay}</Text>
+        <Text style={styles.totalAmount}>{totalFormatted}</Text>
         <Text style={styles.totalSub}>across all cycles</Text>
       </View>
 
       {/* Current goal */}
       <View style={styles.goalCard}>
         <Text style={styles.goalLabel}>Current savings goal</Text>
-        <Text style={styles.goalAmount}>${currentGoalDisplay}</Text>
+        <Text style={styles.goalAmount}>{currentGoalFormatted}</Text>
         <Text style={styles.goalSub}>per paycheck</Text>
       </View>
 
@@ -144,13 +162,14 @@ export default function SavingsScreen() {
 
       {savings.length === 0 ? (
         <View style={styles.emptyState}>
-          <Text style={styles.emptyTitle}>No savings history yet.</Text>
-          <Text style={styles.emptySubtitle}>Complete your first cycle to see your savings here.</Text>
+          <Text style={styles.emptyIcon}>💚</Text>
+          <Text style={styles.emptyTitle}>Your first cycle 💚</Text>
+          <Text style={styles.emptySubtitle}>It starts here. Complete your first cycle to see savings history.</Text>
         </View>
       ) : (
         <View style={styles.historyList}>
           {savings.map((entry, i) => {
-            const amountDisplay = Number(entry.amount_saved).toFixed(2);
+            const entryFormatted = formatMoney(Number(entry.amount_saved));
             const dateDisplay = new Date(entry.date).toLocaleDateString('en-US', {
               month: 'short',
               day: 'numeric',
@@ -162,7 +181,7 @@ export default function SavingsScreen() {
                   <View>
                     <Text style={styles.historyDate}>{dateDisplay}</Text>
                   </View>
-                  <Text style={styles.historyAmount}>${amountDisplay}</Text>
+                  <Text style={styles.historyAmount}>{entryFormatted}</Text>
                 </View>
               </AnimatedListItem>
             );
@@ -188,6 +207,33 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     letterSpacing: -0.5,
     marginBottom: 20,
+  },
+  errorCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 16,
+    padding: 24,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginTop: 20,
+  },
+  errorCardText: {
+    fontSize: 15,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    marginBottom: 16,
+    lineHeight: 22,
+  },
+  retryBtn: {
+    backgroundColor: COLORS.primary,
+    borderRadius: 12,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+  },
+  retryBtnText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#FFFFFF',
   },
   totalCard: {
     backgroundColor: COLORS.primaryMuted,
@@ -254,11 +300,16 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
   },
+  emptyIcon: {
+    fontSize: 32,
+    marginBottom: 12,
+  },
   emptyTitle: {
     fontSize: 16,
     fontWeight: '600',
     color: COLORS.text,
     marginBottom: 6,
+    textAlign: 'center',
   },
   emptySubtitle: {
     fontSize: 14,

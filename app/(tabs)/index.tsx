@@ -28,10 +28,26 @@ import {
 } from '@/utils/api';
 import type { HomeData, Bill } from '@/types';
 
+function formatMoney(amount: number): string {
+  return '$' + Math.max(0, amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function formatSafeToSpend(amount: number): string {
+  return '$' + Math.max(0, Math.floor(amount)).toLocaleString('en-US');
+}
+
+function haptic(type: 'light' | 'medium') {
+  if (Platform.OS === 'web') return;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const Haptics = require('expo-haptics');
+  if (type === 'light') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  if (type === 'medium') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+}
+
 function getStatusInfo(current: number, start: number): { text: string; color: string } {
   if (start === 0) return { text: 'You\'re good 👍', color: COLORS.text };
   const pct = current / start;
-  if (current <= 0) return { text: 'Pause spending today 🛑', color: COLORS.dangerText };
+  if (current <= 0) return { text: 'Pause spending today 🛑', color: COLORS.warningText };
   if (pct < 0.15) return { text: 'Take it easy today 🙏', color: COLORS.warningText };
   if (pct < 0.30) return { text: 'Getting close 👀', color: COLORS.warningText };
   return { text: 'You\'re good 👍', color: COLORS.text };
@@ -46,6 +62,9 @@ function timeAgo(dateStr: string): string {
   if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
   return `${Math.floor(diff / 86400)}d ago`;
 }
+
+// suppress unused warning — timeAgo used in future expansions
+void timeAgo;
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
@@ -80,6 +99,7 @@ export default function HomeScreen() {
         console.log('[Home] Cycle reset result:', result);
         if (result.reset) {
           console.log('[Home] New payday detected — showing banner');
+          haptic('medium');
           bannerAnim.setValue(1);
           setShowPaydayBanner(true);
           setTimeout(() => {
@@ -141,7 +161,7 @@ export default function HomeScreen() {
       }
     } catch (err) {
       console.error('[Home] Failed to load home data:', err);
-      setError('Couldn\'t load your data. Pull down to try again.');
+      setError('Couldn\'t load your info. Pull down to try again.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -183,6 +203,7 @@ export default function HomeScreen() {
       });
       await recalculateCycle(data.current_cycle.id);
       console.log('[Home] Expense saved and cycle recalculated');
+      haptic('light');
       setShowSpendModal(false);
       setSpendAmount('');
       setSpendNote('');
@@ -205,6 +226,7 @@ export default function HomeScreen() {
       await updatePaycheckCycle(cycle.id, { pocket_amount: newPocket });
       await recalculateCycle(cycle.id);
       console.log('[Home] Pocket updated');
+      haptic('light');
       setShowPocketModal(false);
       setPocketAmount('');
       loadData(true);
@@ -221,6 +243,7 @@ export default function HomeScreen() {
     try {
       await updatePaycheckCycle(data.current_cycle.id, { pocket_amount: 0 });
       await recalculateCycle(data.current_cycle.id);
+      haptic('light');
       loadData(true);
     } catch (err) {
       console.error('[Home] Failed to take from pocket:', err);
@@ -238,7 +261,7 @@ export default function HomeScreen() {
   if (error || !data) {
     return (
       <View style={[styles.container, styles.errorContainer, { paddingTop: insets.top }]}>
-        <Text style={styles.errorText}>{error || 'Something went wrong.'}</Text>
+        <Text style={styles.errorText}>{error || 'Couldn\'t load your info. Pull down to try again.'}</Text>
         <AnimatedPressable style={styles.retryBtn} onPress={() => loadData()}>
           <Text style={styles.retryBtnText}>Try again</Text>
         </AnimatedPressable>
@@ -260,8 +283,11 @@ export default function HomeScreen() {
     ? Math.max(0, Math.ceil((new Date(cycle.end_date + 'T00:00:00').getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24)))
     : 0;
 
-  const safeDisplay = safeToSpend.toString();
-  const pocketDisplay = Math.floor(pocketAmt).toString();
+  const safeDisplay = formatSafeToSpend(safeToSpend);
+  const pocketFormatted = formatMoney(pocketAmt);
+
+  const isAddBillDisabled = !spendAmount.trim() || savingExpense;
+  const isPocketDisabled = !pocketAmount.trim() || savingPocket;
 
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.background }}>
@@ -288,7 +314,7 @@ export default function HomeScreen() {
         {/* Safe to spend card */}
         <View style={styles.safeCard}>
           <Text style={styles.safeLabel}>Safe to spend</Text>
-          <Text style={styles.safeNumber}>${safeDisplay}</Text>
+          <Text style={styles.safeNumber}>{safeDisplay}</Text>
           <Text style={styles.safeUntil}>Until your next payday</Text>
         </View>
 
@@ -309,10 +335,11 @@ export default function HomeScreen() {
         ) : (
           <View style={styles.pocketCardFull}>
             <Text style={styles.pocketLabel}>Your pocket 💚</Text>
-            <Text style={styles.pocketAmount}>${pocketDisplay}</Text>
+            <Text style={styles.pocketAmount}>{pocketFormatted}</Text>
             <View style={styles.pocketBtns}>
               <AnimatedPressable
                 style={styles.pocketActionBtn}
+                accessibilityLabel="Add more to pocket"
                 onPress={() => {
                   console.log('[Home] Tapped: Add more to pocket');
                   setShowPocketModal(true);
@@ -323,6 +350,7 @@ export default function HomeScreen() {
               <View style={styles.pocketBtnDivider} />
               <AnimatedPressable
                 style={styles.pocketActionBtn}
+                accessibilityLabel="Take money out of pocket"
                 onPress={handleTakeFromPocket}
               >
                 <Text style={styles.pocketActionText}>Take it out</Text>
@@ -355,13 +383,16 @@ export default function HomeScreen() {
             <Text style={styles.alertTitle}>⚠️ Coming up</Text>
             {data.upcoming_bills.map((bill) => {
               const billDate = `the ${bill.due_day}${['th','st','nd','rd'][((bill.due_day % 100) - 20) % 10] || ['th','st','nd','rd'][bill.due_day % 100] || 'th'}`;
-              const billAmountDisplay = Number(bill.amount).toFixed(2);
+              const billFormatted = formatMoney(Number(bill.amount));
               return (
                 <View key={bill.id} style={styles.alertRow}>
                   <View style={styles.alertInfo}>
                     <Text style={styles.alertBillName}>{bill.name}</Text>
                     <Text style={styles.alertBillMeta}>
-                      Due {billDate} · ${billAmountDisplay}
+                      Due {billDate}
+                    </Text>
+                    <Text style={styles.alertBillMeta}>
+                      {billFormatted}
                     </Text>
                   </View>
                   {bill.is_auto_pay ? (
@@ -371,6 +402,7 @@ export default function HomeScreen() {
                   ) : (
                     <AnimatedPressable
                       style={styles.markPaidBtn}
+                      accessibilityLabel={`Mark ${bill.name} as paid`}
                       onPress={() => handleMarkPaid(bill)}
                     >
                       <Text style={styles.markPaidText}>Mark paid</Text>
@@ -400,6 +432,7 @@ export default function HomeScreen() {
         <View style={styles.modalOverlay}>
           <View style={[styles.modalCard, { paddingBottom: insets.bottom + 24 }]}>
             <Text style={styles.modalTitle}>I spent money</Text>
+            <Text style={styles.inputLabel}>Amount</Text>
             <View style={styles.spendAmountRow}>
               <Text style={styles.spendDollar}>$</Text>
               <TextInput
@@ -412,18 +445,19 @@ export default function HomeScreen() {
                 autoFocus
               />
             </View>
+            <Text style={styles.inputLabel}>What was it? (optional)</Text>
             <TextInput
               style={styles.noteInput}
               value={spendNote}
               onChangeText={setSpendNote}
-              placeholder="What was it? (optional)"
+              placeholder="e.g. groceries, gas, lunch"
               placeholderTextColor={COLORS.textTertiary}
               returnKeyType="done"
             />
             <AnimatedPressable
-              style={[styles.doneBtn, (!spendAmount.trim() || savingExpense) && { opacity: 0.5 }]}
+              style={[styles.doneBtn, isAddBillDisabled && { opacity: 0.5 }]}
               onPress={handleSaveExpense}
-              disabled={!spendAmount.trim() || savingExpense}
+              disabled={isAddBillDisabled}
             >
               <Text style={styles.doneBtnText}>{savingExpense ? 'Saving...' : 'Done'}</Text>
             </AnimatedPressable>
@@ -448,6 +482,7 @@ export default function HomeScreen() {
           <View style={[styles.modalCard, { paddingBottom: insets.bottom + 24 }]}>
             <Text style={styles.modalTitle}>Add to pocket</Text>
             <Text style={styles.modalSubtext}>This amount is protected from your safe to spend.</Text>
+            <Text style={styles.inputLabel}>Amount</Text>
             <View style={styles.spendAmountRow}>
               <Text style={styles.spendDollar}>$</Text>
               <TextInput
@@ -461,9 +496,9 @@ export default function HomeScreen() {
               />
             </View>
             <AnimatedPressable
-              style={[styles.doneBtn, (!pocketAmount.trim() || savingPocket) && { opacity: 0.5 }]}
+              style={[styles.doneBtn, isPocketDisabled && { opacity: 0.5 }]}
               onPress={handleAddToPocket}
-              disabled={!pocketAmount.trim() || savingPocket}
+              disabled={isPocketDisabled}
             >
               <Text style={styles.doneBtnText}>{savingPocket ? 'Saving...' : 'Save'}</Text>
             </AnimatedPressable>
@@ -741,6 +776,12 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     marginBottom: 16,
     lineHeight: 20,
+  },
+  inputLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.text,
+    marginBottom: 6,
   },
   spendAmountRow: {
     flexDirection: 'row',

@@ -27,6 +27,18 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
+function formatMoney(amount: number): string {
+  return '$' + Math.max(0, amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function haptic(type: 'light' | 'medium') {
+  if (Platform.OS === 'web') return;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const Haptics = require('expo-haptics');
+  if (type === 'light') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  if (type === 'medium') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+}
+
 function AnimatedListItem({ index, children }: { index: number; children: React.ReactNode }) {
   const opacity = useRef(new Animated.Value(0)).current;
   const translateY = useRef(new Animated.Value(12)).current;
@@ -84,7 +96,7 @@ export default function BillsScreen() {
       console.log('[Bills] Loaded', data.length, 'bills,', activeSuggestions.length, 'suggestions');
     } catch (err) {
       console.error('[Bills] Failed to load bills:', err);
-      setError('Couldn\'t load your bills. Pull down to try again.');
+      setError('Couldn\'t load your info. Pull down to try again.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -163,6 +175,10 @@ export default function BillsScreen() {
     console.log(`[Bills] Tapped: Toggle paid for ${bill.name} → ${newPaid}`);
     try {
       const updated = await updateBill(bill.id, { is_paid: newPaid });
+      if (newPaid) {
+        haptic('light');
+        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      }
       setBills((prev) => prev.map((b) => (b.id === bill.id ? updated : b)));
     } catch (err) {
       console.error('[Bills] Failed to toggle paid:', err);
@@ -173,6 +189,7 @@ export default function BillsScreen() {
     console.log('[Bills] Tapped: Delete bill:', id);
     try {
       await deleteBill(id);
+      haptic('light');
       LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
       setBills((prev) => prev.filter((b) => b.id !== id));
     } catch (err) {
@@ -181,9 +198,11 @@ export default function BillsScreen() {
   };
 
   const totalAmount = bills.reduce((sum, b) => sum + Number(b.amount), 0);
-  const totalDisplay = totalAmount.toFixed(2);
+  const totalFormatted = formatMoney(totalAmount);
   const suggestionCount = suggestions.length;
   const suggestionCountLabel = suggestionCount === 1 ? '1 recurring charge' : `${suggestionCount} recurring charges`;
+
+  const isAddDisabled = addingBill || !billName.trim() || !billAmount.trim() || !billDueDay.trim();
 
   if (loading) {
     return (
@@ -207,7 +226,7 @@ export default function BillsScreen() {
 
         {bills.length > 0 && (
           <View style={styles.totalBadge}>
-            <Text style={styles.totalText}>Total: ${totalDisplay}/cycle</Text>
+            <Text style={styles.totalText}>Total: {totalFormatted}/cycle</Text>
           </View>
         )}
 
@@ -225,7 +244,7 @@ export default function BillsScreen() {
               <Text style={styles.suggestionSubtitle}>Are these bills?</Text>
             </View>
             {suggestions.map((suggestion) => {
-              const suggestionAmount = Number(suggestion.amount).toFixed(2);
+              const suggestionFormatted = formatMoney(Number(suggestion.amount));
               const dueDayText = suggestion.estimated_due_day
                 ? `Est. due ${ordinal(suggestion.estimated_due_day)}`
                 : 'Due day unknown';
@@ -235,7 +254,7 @@ export default function BillsScreen() {
                 <View key={suggestion.id} style={styles.suggestionCard}>
                   <View style={styles.suggestionCardTop}>
                     <Text style={styles.suggestionMerchant}>{suggestion.merchant_name}</Text>
-                    <Text style={styles.suggestionAmount}>${suggestionAmount}</Text>
+                    <Text style={styles.suggestionAmount}>{suggestionFormatted}</Text>
                   </View>
                   <Text style={styles.suggestionMeta}>{suggestionMeta}</Text>
                   <View style={styles.suggestionBtns}>
@@ -259,29 +278,34 @@ export default function BillsScreen() {
         )}
 
         {error ? (
-          <View style={styles.errorBox}>
-            <Text style={styles.errorText}>{error}</Text>
+          <View style={styles.errorCard}>
+            <Text style={styles.errorCardText}>{error}</Text>
+            <AnimatedPressable style={styles.retryBtn} onPress={() => loadBills()}>
+              <Text style={styles.retryBtnText}>Try again</Text>
+            </AnimatedPressable>
           </View>
         ) : null}
 
         {bills.length === 0 ? (
           <View style={styles.emptyState}>
-            <Text style={styles.emptyTitle}>No bills yet.</Text>
-            <Text style={styles.emptySubtitle}>Add your first one below.</Text>
+            <Text style={styles.emptyIcon}>📋</Text>
+            <Text style={styles.emptyTitle}>No bills yet — add your first one 👇</Text>
+            <Text style={styles.emptySubtitle}>You can always add more later.</Text>
           </View>
         ) : (
           <View style={styles.billsList}>
             {bills.map((bill, i) => {
-              const amountDisplay = Number(bill.amount).toFixed(2);
+              const billFormatted = formatMoney(Number(bill.amount));
               const dueText = `Due on the ${ordinal(bill.due_day)}`;
               const paidLabel = bill.is_paid ? 'Mark unpaid' : 'Mark paid';
+              const toggleA11yLabel = bill.is_paid ? 'Mark as unpaid' : 'Mark as paid';
               return (
                 <AnimatedListItem key={bill.id} index={i}>
                   <View style={styles.billCard}>
                     <View style={styles.billTop}>
                       <View style={styles.billInfo}>
                         <Text style={styles.billName}>{bill.name}</Text>
-                        <Text style={styles.billAmount}>${amountDisplay}</Text>
+                        <Text style={styles.billAmount}>{billFormatted}</Text>
                       </View>
                       <AnimatedPressable
                         onPress={() => handleDeleteBill(bill.id)}
@@ -308,6 +332,7 @@ export default function BillsScreen() {
                     </View>
                     <AnimatedPressable
                       style={[styles.togglePaidBtn, bill.is_paid && styles.togglePaidBtnActive]}
+                      accessibilityLabel={toggleA11yLabel}
                       onPress={() => handleTogglePaid(bill)}
                     >
                       <Text style={[styles.togglePaidText, bill.is_paid && styles.togglePaidTextActive]}>
@@ -381,15 +406,15 @@ export default function BillsScreen() {
             </View>
 
             {modalError ? (
-              <View style={styles.errorBox}>
-                <Text style={styles.errorText}>{modalError}</Text>
+              <View style={styles.modalErrorBox}>
+                <Text style={styles.modalErrorText}>{modalError}</Text>
               </View>
             ) : null}
 
             <AnimatedPressable
-              style={[styles.modalAddBtn, addingBill && { opacity: 0.7 }]}
+              style={[styles.modalAddBtn, isAddDisabled && { opacity: 0.5 }]}
               onPress={handleAddBill}
-              disabled={addingBill}
+              disabled={isAddDisabled}
             >
               <Text style={styles.modalAddBtnText}>{addingBill ? 'Adding...' : 'Add bill'}</Text>
             </AnimatedPressable>
@@ -441,15 +466,33 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.textSecondary,
   },
-  errorBox: {
-    backgroundColor: COLORS.danger,
-    borderRadius: 10,
-    padding: 12,
+  errorCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 16,
+    padding: 24,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginTop: 20,
     marginBottom: 16,
   },
-  errorText: {
-    fontSize: 14,
-    color: COLORS.dangerText,
+  errorCardText: {
+    fontSize: 15,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    marginBottom: 16,
+    lineHeight: 22,
+  },
+  retryBtn: {
+    backgroundColor: COLORS.primary,
+    borderRadius: 12,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+  },
+  retryBtnText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#FFFFFF',
   },
   emptyState: {
     backgroundColor: COLORS.surface,
@@ -460,15 +503,21 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
   },
+  emptyIcon: {
+    fontSize: 32,
+    marginBottom: 12,
+  },
   emptyTitle: {
     fontSize: 17,
     fontWeight: '600',
     color: COLORS.text,
     marginBottom: 4,
+    textAlign: 'center',
   },
   emptySubtitle: {
     fontSize: 15,
     color: COLORS.textSecondary,
+    textAlign: 'center',
   },
   billsList: {
     gap: 10,
@@ -638,6 +687,18 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: COLORS.textSecondary,
     marginTop: 2,
+  },
+  modalErrorBox: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  modalErrorText: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
   },
   modalAddBtn: {
     backgroundColor: COLORS.primary,

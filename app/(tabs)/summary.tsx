@@ -23,6 +23,10 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
+function formatMoney(amount: number): string {
+  return '$' + Math.max(0, amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
 function timeAgo(dateStr: string): string {
   const now = new Date();
   const then = new Date(dateStr);
@@ -70,7 +74,7 @@ export default function SummaryScreen() {
       setBudget(budgetData);
     } catch (err) {
       console.error('[Summary] Failed to load data:', err);
-      setError('Couldn\'t load your summary. Pull down to try again.');
+      setError('Couldn\'t load your info. Pull down to try again.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -107,11 +111,14 @@ export default function SummaryScreen() {
 
   if (error || !data) {
     return (
-      <View style={[styles.container, styles.errorContainer, { paddingTop: insets.top }]}>
-        <Text style={styles.errorText}>{error || 'Something went wrong.'}</Text>
-        <AnimatedPressable style={styles.retryBtn} onPress={() => loadData()}>
-          <Text style={styles.retryBtnText}>Try again</Text>
-        </AnimatedPressable>
+      <View style={[styles.container, { paddingTop: insets.top + 20 }]}>
+        <Text style={styles.heading}>This cycle</Text>
+        <View style={styles.errorCard}>
+          <Text style={styles.errorCardText}>{error || 'Couldn\'t load your info. Pull down to try again.'}</Text>
+          <AnimatedPressable style={styles.retryBtn} onPress={() => loadData()}>
+            <Text style={styles.retryBtnText}>Try again</Text>
+          </AnimatedPressable>
+        </View>
       </View>
     );
   }
@@ -131,14 +138,14 @@ export default function SummaryScreen() {
   const incomeAmount = cycle ? Number(cycle.income_amount) : 0;
   const safeRemaining = cycle ? Math.max(0, Math.floor(Number(cycle.safe_to_spend_current))) : 0;
 
-  const incomeDisplay = incomeAmount.toFixed(2);
-  const totalBillsDisplay = totalBills.toFixed(2);
-  const totalSpentDisplay = totalSpent.toFixed(2);
-  const safeRemainingDisplay = safeRemaining.toString();
+  const incomeFormatted = formatMoney(incomeAmount);
+  const totalBillsFormatted = formatMoney(totalBills);
+  const totalSpentFormatted = formatMoney(totalSpent);
+  const safeRemainingFormatted = formatMoney(safeRemaining);
 
-  const foodDisplay = budget ? Number(budget.food_budget).toFixed(2) : '—';
-  const gasDisplay = budget ? Number(budget.gas_budget).toFixed(2) : '—';
-  const bufferDisplay = budget ? Number(budget.spending_buffer).toFixed(2) : '—';
+  const foodDisplay = budget ? formatMoney(Number(budget.food_budget)) : '—';
+  const gasDisplay = budget ? formatMoney(Number(budget.gas_budget)) : '—';
+  const bufferDisplay = budget ? formatMoney(Number(budget.spending_buffer)) : '—';
 
   return (
     <ScrollView
@@ -160,22 +167,22 @@ export default function SummaryScreen() {
       <View style={styles.summaryCard}>
         <View style={styles.summaryRow}>
           <Text style={styles.summaryLabel}>Income</Text>
-          <Text style={styles.summaryValue}>${incomeDisplay}</Text>
+          <Text style={styles.summaryValue}>{incomeFormatted}</Text>
         </View>
         <View style={styles.divider} />
         <View style={styles.summaryRow}>
           <Text style={styles.summaryLabel}>Total bills</Text>
-          <Text style={styles.summaryValue}>${totalBillsDisplay}</Text>
+          <Text style={styles.summaryValue}>{totalBillsFormatted}</Text>
         </View>
         <View style={styles.divider} />
         <View style={styles.summaryRow}>
           <Text style={styles.summaryLabel}>Total spent</Text>
-          <Text style={styles.summaryValue}>${totalSpentDisplay}</Text>
+          <Text style={styles.summaryValue}>{totalSpentFormatted}</Text>
         </View>
         <View style={styles.divider} />
         <View style={styles.summaryRow}>
           <Text style={[styles.summaryLabel, { fontWeight: '700', color: COLORS.text }]}>Safe to spend left</Text>
-          <Text style={[styles.summaryValue, { color: COLORS.primary, fontWeight: '700' }]}>${safeRemainingDisplay}</Text>
+          <Text style={[styles.summaryValue, { color: COLORS.primary, fontWeight: '700' }]}>{safeRemainingFormatted}</Text>
         </View>
       </View>
 
@@ -184,19 +191,20 @@ export default function SummaryScreen() {
 
       {expenses.length === 0 ? (
         <View style={styles.emptyState}>
-          <Text style={styles.emptyTitle}>Nothing spent yet this cycle.</Text>
-          <Text style={styles.emptySubtitle}>Nice! 🌿</Text>
+          <Text style={styles.emptyIcon}>✨</Text>
+          <Text style={styles.emptyTitle}>No spending logged yet this cycle</Text>
+          <Text style={styles.emptySubtitle}>Tap + on the Home screen when you spend something</Text>
         </View>
       ) : (
         <View style={styles.expenseList}>
           {expenses.map((expense, i) => {
-            const amountDisplay = Number(expense.amount).toFixed(2);
+            const expenseFormatted = formatMoney(Number(expense.amount));
             const timeDisplay = timeAgo(expense.created_at);
             return (
               <AnimatedListItem key={expense.id} index={i}>
                 <View style={styles.expenseCard}>
                   <View style={styles.expenseInfo}>
-                    <Text style={styles.expenseAmount}>${amountDisplay}</Text>
+                    <Text style={styles.expenseAmount}>{expenseFormatted}</Text>
                     {expense.note ? (
                       <Text style={styles.expenseNote}>{expense.note}</Text>
                     ) : null}
@@ -221,17 +229,17 @@ export default function SummaryScreen() {
       <View style={styles.budgetCard}>
         <View style={styles.budgetRow}>
           <Text style={styles.budgetLabel}>Food and groceries</Text>
-          <Text style={styles.budgetValue}>${foodDisplay}</Text>
+          <Text style={styles.budgetValue}>{foodDisplay}</Text>
         </View>
         <View style={styles.divider} />
         <View style={styles.budgetRow}>
           <Text style={styles.budgetLabel}>Gas and travel</Text>
-          <Text style={styles.budgetValue}>${gasDisplay}</Text>
+          <Text style={styles.budgetValue}>{gasDisplay}</Text>
         </View>
         <View style={styles.divider} />
         <View style={styles.budgetRow}>
           <Text style={styles.budgetLabel}>Spending buffer</Text>
-          <Text style={styles.budgetValue}>${bufferDisplay}</Text>
+          <Text style={styles.budgetValue}>{bufferDisplay}</Text>
         </View>
       </View>
     </ScrollView>
@@ -244,16 +252,21 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.background,
     paddingHorizontal: 24,
   },
-  errorContainer: {
+  errorCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 16,
+    padding: 24,
     alignItems: 'center',
-    justifyContent: 'center',
-    padding: 32,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginTop: 20,
   },
-  errorText: {
+  errorCardText: {
     fontSize: 15,
     color: COLORS.textSecondary,
     textAlign: 'center',
-    marginBottom: 20,
+    marginBottom: 16,
+    lineHeight: 22,
   },
   retryBtn: {
     backgroundColor: COLORS.primary,
@@ -323,14 +336,22 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
   },
+  emptyIcon: {
+    fontSize: 32,
+    marginBottom: 12,
+  },
   emptyTitle: {
     fontSize: 16,
     fontWeight: '600',
     color: COLORS.text,
     marginBottom: 4,
+    textAlign: 'center',
   },
   emptySubtitle: {
-    fontSize: 24,
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    lineHeight: 20,
   },
   expenseList: {
     gap: 8,
