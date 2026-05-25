@@ -4,6 +4,7 @@ import { ThemeProvider, DarkTheme, DefaultTheme } from '@react-navigation/native
 import { useColorScheme, Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import * as Linking from 'expo-linking';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { WidgetProvider } from '@/contexts/WidgetContext';
 import { SubscriptionProvider } from '@/contexts/SubscriptionContext';
@@ -47,9 +48,53 @@ function NavigationGuard({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+/** Parse a stillgood://add-expense?amount=X&note=Y deep link and navigate to the route. */
+function useAddExpenseDeepLink() {
+  const router = useRouter();
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+
+    function handleUrl(url: string) {
+      console.log('[DeepLink] Received URL:', url);
+      try {
+        const parsed = Linking.parse(url);
+        // Match both stillgood://add-expense and stillgood:///add-expense
+        const path = parsed.path?.replace(/^\/+/, '') ?? '';
+        if (path === 'add-expense') {
+          const amount = parsed.queryParams?.amount as string | undefined;
+          const note = parsed.queryParams?.note as string | undefined;
+          console.log('[DeepLink] Navigating to /add-expense — amount:', amount, 'note:', note);
+          router.push({
+            pathname: '/add-expense',
+            params: { amount: amount ?? '', note: note ?? '' },
+          });
+        }
+      } catch (e) {
+        console.warn('[DeepLink] Failed to parse URL:', e);
+      }
+    }
+
+    // Handle URL that launched the app (cold start from Siri)
+    Linking.getInitialURL().then((url) => {
+      if (url) {
+        console.log('[DeepLink] Initial URL on launch:', url);
+        handleUrl(url);
+      }
+    });
+
+    // Handle URL while app is already open (warm start from Siri)
+    const subscription = Linking.addEventListener('url', ({ url }) => handleUrl(url));
+    return () => subscription.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+}
+
 export default function RootLayout() {
   const colorScheme = useColorScheme();
   const router = useRouter();
+
+  useAddExpenseDeepLink();
 
   useEffect(() => {
     if (Platform.OS === 'web') return;
@@ -103,6 +148,14 @@ export default function RootLayout() {
                     <Stack.Screen name="auth" options={{ headerShown: false }} />
                     <Stack.Screen name="auth-popup" options={{ headerShown: false }} />
                     <Stack.Screen name="auth-callback" options={{ headerShown: false }} />
+                    <Stack.Screen
+                      name="add-expense"
+                      options={{
+                        headerShown: false,
+                        presentation: 'modal',
+                        animation: 'slide_from_bottom',
+                      }}
+                    />
                   </Stack>
                 </NavigationGuard>
               </WidgetProvider>

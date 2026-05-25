@@ -15,7 +15,8 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.placeholder.app",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSSiriUsageDescription": "Still Good uses Siri to let you log expenses with your voice."
       }
     },
     "android": {
@@ -32,6 +33,7 @@
     "plugins": [
       "expo-font",
       "expo-router",
+      "@bacons/apple-targets",
       "expo-web-browser",
       "expo-secure-store",
       "expo-apple-authentication",
