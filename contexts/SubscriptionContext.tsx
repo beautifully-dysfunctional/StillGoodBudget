@@ -55,6 +55,8 @@ const NATIVE_PURCHASE_KEY = `rc_subscribed_${_PROJECT_SCOPE}`;
 interface SubscriptionContextType {
   /** Whether the user has an active subscription */
   isSubscribed: boolean;
+  /** Alias for isSubscribed — whether user has the Plus tier */
+  isPlus: boolean;
   /** All offerings from RevenueCat */
   offerings: PurchasesOfferings | null;
   /** The current/default offering */
@@ -350,6 +352,7 @@ export function SubscriptionProvider({ children }: SubscriptionProviderProps) {
     <SubscriptionContext.Provider
       value={{
         isSubscribed,
+        isPlus: isSubscribed,
         offerings,
         currentOffering,
         packages,
