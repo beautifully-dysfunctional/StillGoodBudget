@@ -86,7 +86,8 @@ export default function AddExpenseScreen() {
       return undefined;
     }
 
-    console.log('[AddExpense] Logging expense via Siri deep link — amount:', parsedAmount, 'note:', parsedNote);
+    const voiceSource = Platform.OS === 'android' ? 'Google Assistant' : 'Siri';
+    console.log(`[AddExpense] Logging expense via ${voiceSource} deep link — amount:`, parsedAmount, 'note:', parsedNote);
 
     async function logExpense() {
       try {
@@ -170,9 +171,11 @@ export default function AddExpenseScreen() {
           { opacity: fadeAnim, transform: [{ scale: scaleAnim }] },
         ]}
       >
-        {/* Siri badge */}
+        {/* Voice assistant badge — Siri on iOS, Google Assistant on Android */}
         <View style={styles.siriBadge}>
-          <Text style={styles.siriBadgeText}>Hey Siri</Text>
+          <Text style={styles.siriBadgeText}>
+            {Platform.OS === 'android' ? 'Hey Google' : 'Hey Siri'}
+          </Text>
         </View>
 
         {/* Icon circle */}

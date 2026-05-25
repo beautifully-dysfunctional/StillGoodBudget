@@ -43,7 +43,8 @@
           "icon": "./assets/images/app-icon-dpl.png",
           "color": "#4CAF82"
         }
-      ]
+      ],
+      "./plugins/withGoogleAssistant"
     ],
     "scheme": "stillgood",
     "experiments": {
