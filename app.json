@@ -13,7 +13,7 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.placeholder.app",
+      "bundleIdentifier": "com.stillgood.app",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSSiriUsageDescription": "Still Good uses Siri to let you log expenses with your voice."
@@ -24,7 +24,7 @@
         "foregroundImage": "./assets/images/app-icon-dpl.png",
         "backgroundColor": "#000000"
       },
-      "package": "com.placeholder.app"
+      "package": "com.stillgood.app"
     },
     "web": {
       "favicon": "./assets/images/final_quest_240x240.png",

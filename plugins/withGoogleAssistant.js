@@ -34,14 +34,13 @@ const SHORTCUTS_XML = `<?xml version="1.0" encoding="utf-8"?>
       transaction.recipient.name → ?note=   (we repurpose "recipient" as the merchant/note)
 
     targetPackage / targetClass must match the app's applicationId.
-    Currently: com.placeholder.app
-    Update these when the real bundle ID is set.
+    Currently: com.stillgood.app
   -->
   <capability android:name="actions.intent.CREATE_MONEY_TRANSFER">
     <intent
       android:action="android.intent.action.VIEW"
-      android:targetPackage="com.placeholder.app"
-      android:targetClass="com.placeholder.app.MainActivity">
+      android:targetPackage="com.stillgood.app"
+      android:targetClass="com.stillgood.app.MainActivity">
       <url-template
         android:value="stillgood://add-expense?amount={transaction.amount.value}&amp;note={transaction.recipient.name}" />
       <parameter

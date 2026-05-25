@@ -1,6 +1,6 @@
 {
   "type": "app-intent",
   "name": "StillGoodIntents",
-  "bundleIdentifier": "com.placeholder.app.intents",
+  "bundleIdentifier": "com.stillgood.app.intents",
   "deploymentTarget": "16.0"
 }
